@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>金融行情与模拟交易工作台课程报告</title>
+  <style>
+    @page { size: A4; margin: 17mm 17mm 16mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #1A1615; font-size: 10pt; line-height: 1.65; }
+    h1 { font-size: 18pt; text-align: center; line-height: 1.4; margin: 0 0 8pt; }
+    .byline { text-align: center; font-size: 9pt; margin-bottom: 12pt; }
+    .abstract { font-size: 9.5pt; margin-bottom: 12pt; }
+    h2 { font-size: 11pt; margin: 10pt 0 4pt; }
+    p { margin: 0 0 6pt; text-align: justify; }
+    .columns { columns: 2; column-gap: 7mm; }
+    .section { break-inside: avoid; }
+    .references { margin-top: 10pt; font-size: 8pt; line-height: 1.6; border-top: 1px solid #CEC8BB; padding-top: 6pt; overflow-wrap: anywhere; }
+    a { color: #1A1615; text-decoration: none; }
+    strong { font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>基于前后端分离的金融行情与模拟交易工作台</h1>
+  <div class="byline">课程大作业 · 阶段 1　　学号 s2024212262　　2026 年 11 月 28 日</div>
+  <p class="abstract"><strong>摘要</strong>　面向股票代码查询任务，使用 Vibe Coding 构建 React 与 FastAPI 应用，将行情、研究、自选和模拟交易组织为可复现的演示流程。系统通过 HTTP 返回明确标注的模拟报价和历史序列，使用 SQLite 保存账户、持仓和讨论。用接口回归与浏览器走查验证功能，并记录外部数据接入的限制。</p>
+  <div class="columns">
+    <div class="section">
+      <h2>1　引言</h2>
+      <p>本作业要求跑通“输入股票代码、后端返回数据、前端展示”的完整链路，并提交代码仓库与在线地址。本项目在此基础上加入模拟委托与持仓反馈，使评审可以从一次查询观察到资金和证券数量的变化。用户场景按课堂演示与课程验收设计。</p>
+    </div>
+    <div class="section">
+      <h2>2　方法</h2>
+      <p>前端使用 React、TypeScript、Vite 和 Lightweight Charts。后端通过 FastAPI 提供报价、历史、自选、委托和讨论 API。开发时使用独立进程和 Vite 代理，部署时由 FastAPI 同域提供构建页面和 API，监听服务器 22262 端口。</p>
+      <p>样例目录包含美股、A 股与港股的 12 个标的。证券键派生固定种子生成 OHLCV，合成数据基准为 2025-01-02。模拟账户初始为 10,000 USD，支持 USD 股票整股即时成交，金额以整数分币保存。签名预览、请求幂等键和 SQLite 事务共同处理锁价、重试及并发。</p>
+      <p>资讯使用自编教学情境，研究提示采用可见的关键词计数基线，并保留披露检索链接。公开历史数据适配器按请求尝试 Stooq，失败时显式报错。</p>
+    </div>
+    <div class="section">
+      <h2>3　实验</h2>
+      <p>前端通过 TypeScript 检查与生产构建。后端执行 9 项回归测试，覆盖查询别名、历史合法性、精确金额、重复与并发委托、拒单、账户隔离、社区和来源标识，全部通过。</p>
+      <p>固定账本用例以 186.24 USD 买入 2 股 AAPL，现金为 9,627.52；以模拟快照 190.00 卖出，现金为 10,007.52，已实现盈亏为 7.52。重复请求保持同一成交，超额委托返回 409。</p>
+      <p>Edge 浏览器实测 NVDA 查询返回 138.52，买入 2 股后现金为 9,722.96。刷新后自选与持仓保留。320–1536px 布局无整页横向溢出，常规演示路径的 API 响应均为 200，未出现 JavaScript 运行异常。实测细节与截图见仓库 docs。</p>
+    </div>
+    <div class="section">
+      <h2>4　结论</h2>
+      <p>核心查询、图表与持久化模拟交易链路已通过实测。数据与研究情境均显式标注。当前公开行情源受到访问限制，真实实时数据、全市场覆盖与实盘委托仍待接入验证。关键词研究提示的效果需用独立真实语料进一步评估。</p>
+    </div>
+  </div>
+  <div class="references">
+    <strong>交付与参考</strong>　仓库（私有，需读取权限）<br>
+    <a href="https://github.com/1111ywy/market-workbench-course-20261128">https://github.com/1111ywy/market-workbench-course-20261128</a><br>
+    在线入口（需可访问课程内网） <a href="http://10.122.198.143:22262/">http://10.122.198.143:22262/</a>　接口文档 <a href="http://10.122.198.143:22262/docs">/docs</a><br>
+    [1] FastAPI 官方文档，https://fastapi.tiangolo.com/　[2] Lightweight Charts 官方文档，https://tradingview.github.io/lightweight-charts/docs<br>
+    [3] SQLite 事务文档，https://www.sqlite.org/lang_transaction.html
+  </div>
+</body>
+</html>

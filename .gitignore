@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.local
+data/
+run/
+logs/
+*.sqlite3*
+*.tar.gz

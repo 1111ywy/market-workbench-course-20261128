@@ -1,0 +1,15 @@
+{
+  "url": "http://10.122.198.143:22262",
+  "checks": [
+    "Escape cancels preview without a fill",
+    "Buy two AAPL then sell one updates cash to 9813.76",
+    "Oversell returns visible rejection and preserves ledger",
+    "Weekly candles and intraday switch keep chart controls consistent",
+    "Unavailable external source shows error and recovers to mock",
+    "CN index and HK alias queries work with market trading rules",
+    "Unknown code feedback preserves a usable page",
+    "Offline network error is distinct and retry recovers",
+    "All five views fit 320 to 1440px widths",
+    "WebGL-disabled fallback remains readable and functional"
+  ]
+}

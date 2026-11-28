@@ -1,0 +1,17 @@
+{
+  "release": "/home/s2024212262/market-workbench-app/releases/release-20261128-160337",
+  "pid": 629749,
+  "listen": "0.0.0.0:22262",
+  "external_url": "http://10.122.198.143:22262/",
+  "health": {
+    "status": "ok",
+    "data_source": "mock",
+    "external_source": "stooq-historical",
+    "timestamp": "2026-11-28T16:03:58.840537+00:00",
+    "storage": "sqlite",
+    "version": "1.0.0"
+  },
+  "previous_script_preserved": true,
+  "preflight": "passed",
+  "pinned_tests": 9
+}

@@ -1,0 +1,11 @@
+{
+  "url": "http://10.122.198.143:22262",
+  "checks": [
+    "NVDA search through backend",
+    "2 NVDA shares bought; cash 9722.96",
+    "watchlist and ledger persist after refresh",
+    "community persists and escapes markup",
+    "320,360,390,600,768,1024,1440,1536px layouts",
+    "40 API responses HTTP 200; no runtime exception"
+  ]
+}
