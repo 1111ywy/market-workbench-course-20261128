@@ -7,35 +7,42 @@ export type Instrument = {
   exchange: string;
   currency: string;
   index?: boolean;
+  ticker?: string;
 };
 export type Quote = Instrument & {
   price: number;
-  change: number;
-  change_pct: number;
-  prev_close: number;
-  open: number;
-  high: number;
-  low: number;
-  volume: number;
-  turnover: number;
+  change: number | null;
+  change_pct: number | null;
+  prev_close: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  volume: number | null;
+  turnover: number | null;
   pe: number | null;
   market_cap: number | null;
   as_of: string;
   notice: string;
   source: string;
+  source_url?: string;
+  timezone?: string;
+  volume_unit?: string;
+  stale?: boolean;
+  data_mode: 'mock' | 'market';
 };
+export type MarketRow = Instrument & Partial<Pick<Quote, 'price' | 'change_pct' | 'as_of' | 'stale'>>;
 export type Point = { time: number; open: number; high: number; low: number; close: number; volume: number };
-export type History = { points: Point[]; source: string; as_of: string; notice?: string; source_url?: string };
+export type History = { points: Point[]; source: string; as_of: string; notice?: string; source_url?: string; timezone?: string; stale?: boolean };
 export type Portfolio = {
   cash: number; equity: number; realized: number; unrealized: number;
   positions: { symbol: string; name: string; quantity: number; average_cost: number; price: number; market_value: number; unrealized: number }[];
 };
 export type Order = { id: string; symbol: string; side: string; quantity: number; price: number; total: number; created_at: string };
 export type Preview = { preview_id: string; symbol: string; side: string; quantity: number; price: number; total: number; expires_at: number };
-export type Article = { id: string; title: string; body: string; source: string; source_url: string; source_label: string; published_at: string };
+export type Article = { id: string; title: string; body: string; source: string; source_url: string; source_label: string; published_at: string; kind?: 'news' | 'filing' };
 export type Insight = { method: string; risk: string; items: { news_id: string; label: string; evidence: string; matched_terms: string[]; source_url: string; action: string }[] };
 export type Thread = { id: number; author: string; body: string; created_at: string; mine: boolean; comments: { body: string; author: string; created_at: string }[] };
-export type Coverage = { scope: string; items: { market: string; searchable: number; quote: string; history: string; realtime: string; trading: string; external: string }[] };
+export type Coverage = { scope: string; items: { market: string; searchable: number | null; quote: string; history: string; realtime: string; trading: string; external: string }[] };
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const aborter = new AbortController();
@@ -60,7 +67,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
 }
 
-export const money = (n: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-export const signed = (n: number) => (n > 0 ? '+' : '') + money(n);
+const moneyFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const money = (n: number | null | undefined) => n == null ? '—' : moneyFormat.format(n);
+export const signed = (n: number | null | undefined) => n == null ? '—' : (n > 0 ? '+' : '') + money(n);
+export const percent = (n: number | null | undefined) => n == null ? '—' : signed(n) + '%';
+export const compact = (n: number | null, unit = '') => n == null ? '—' : new Intl.NumberFormat('zh-CN', { notation: 'compact' }).format(n) + (unit ? ' ' + unit : '');
 export const message = (e: unknown) => e instanceof Error ? e.message : '操作未完成，请重试。';
 export const marketName: Record<string, string> = { ALL: '全部市场', US: '美股', CN: 'A 股', HK: '港股' };

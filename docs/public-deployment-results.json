@@ -1,0 +1,68 @@
+{
+  "release": "/home/s2024212262/market-workbench-app/releases/release-20261129-061927-public",
+  "previous_release": "/home/s2024212262/market-workbench-app/releases/release-20261128-160337",
+  "pid": 653102,
+  "listen": "0.0.0.0:22262",
+  "health": {
+    "status": "ok",
+    "data_source": "public-market",
+    "compatibility_default": "mock",
+    "timestamp": "2026-11-29T06:20:27.902109+00:00",
+    "storage": "sqlite",
+    "version": "1.1.0"
+  },
+  "pinned_tests": 13,
+  "preflight": {
+    "samples": [
+      {
+        "symbol": "NASDAQ:AAPL",
+        "price": 358.54,
+        "as_of": "2026-11-27T13:00:01-05:00",
+        "currency": "USD",
+        "points": {
+          "1D": 211,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "SSE:600519",
+        "price": 1472.36,
+        "as_of": "2026-11-27T16:14:54+08:00",
+        "currency": "CNY",
+        "points": {
+          "1D": 241,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "HKEX:00700",
+        "price": 352.0,
+        "as_of": "2026-11-27T16:09:04+08:00",
+        "currency": "HKD",
+        "points": {
+          "1D": 331,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "NYSE:TSM",
+        "price": 353.34,
+        "as_of": "2026-11-27T13:03:43-05:00",
+        "currency": "USD",
+        "points": {
+          "1D": 211,
+          "1M": 22,
+          "1Y": 52
+        }
+      }
+    ],
+    "search": "SSE:600036",
+    "a_share_filings": 8,
+    "a_share_filing_sample": "https://static.cninfo.com.cn/finalpage/2026-11-28/1225692814.PDF",
+    "us_news": 14,
+    "hk_news": 14
+  }
+}

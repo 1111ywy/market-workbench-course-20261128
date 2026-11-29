@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import database, market
+from . import database, live, market
 
 
 @asynccontextmanager
@@ -78,14 +78,27 @@ def instrument(symbol):
     return item
 
 
+def public_data(load, *args):
+    try:
+        return load(*args)
+    except live.UnknownSymbol:
+        fail("SYMBOL_NOT_FOUND", "公开报价源尚未收录该代码，请按市场重新搜索。", 404)
+    except live.Unavailable as error:
+        fail("SOURCE_UNAVAILABLE", str(error), 502)
+
+
+def listed_instrument(symbol):
+    return market.find_symbol(symbol) or public_data(live.resolve, symbol)
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
 
 @app.get("/api/v1/health")
 def health():
-    return {"status": "ok", "data_source": "mock", "external_source": "stooq-historical",
-            "timestamp": now(), "storage": "sqlite", "version": "1.0.0"}
+    return {"status": "ok", "data_source": "public-market", "compatibility_default": "mock",
+            "timestamp": now(), "storage": "sqlite", "version": "1.1.0"}
 
 
 @app.post("/api/v1/session")
@@ -100,13 +113,26 @@ def session(response: Response, workbench_session: str | None = Cookie(default=N
 
 @app.get("/api/v1/symbols")
 @app.get("/api/v1/stocks/search")
-def symbols(q: str = Query(default="", max_length=80), market_filter: str = Query(default="ALL", alias="market")):
+def symbols(q: str = Query(default="", max_length=80), market_filter: Literal["ALL", "US", "CN", "HK"] = Query(default="ALL", alias="market"),
+            source: Literal["mock", "market"] = "mock"):
+    if source == "market":
+        return public_data(live.search, q, market_filter)
     return {"items": market.search_symbols(q, market_filter)}
+
+
+@app.get("/api/v1/market-overview")
+def market_overview():
+    instruments = [live.from_key(key) for key in live.QUICK_IDS]
+    result = public_data(live.quotes, instruments)
+    return {"items": [result["items"].get(item["id"], item) for item in instruments], "stale": result.get("stale", False)}
 
 
 @app.get("/api/v1/quotes/{symbol}")
 @app.get("/api/v1/stocks/{symbol}/quote")
-def quote(symbol: str, offset: int = Query(default=0, ge=-500, le=500)):
+def quote(symbol: str, offset: int = Query(default=0, ge=-500, le=500),
+          source: Literal["mock", "market"] = "mock"):
+    if source == "market":
+        return public_data(live.quote, public_data(live.resolve, symbol))
     return market.mock_quote(instrument(symbol), offset)
 
 
@@ -114,7 +140,9 @@ def quote(symbol: str, offset: int = Query(default=0, ge=-500, le=500)):
 @app.get("/api/v1/stocks/{symbol}/history")
 def history(symbol: str, range: Literal["1D", "5D", "1M", "3M", "1Y"] = "1M",
             interval: Literal["5m", "1d", "1w"] = "1d",
-            source: Literal["mock", "stooq"] = "mock", offset: int = Query(default=0, ge=-500, le=500)):
+            source: Literal["mock", "stooq", "market"] = "mock", offset: int = Query(default=0, ge=-500, le=500)):
+    if source == "market":
+        return public_data(live.history, public_data(live.resolve, symbol), range, interval)
     item = instrument(symbol)
     if source == "stooq":
         try:
@@ -137,8 +165,20 @@ def insights(symbol: str):
     return market.insight(instrument(symbol))
 
 
+@app.get("/api/v1/research")
+def research(symbol: str):
+    return public_data(live.research, public_data(live.resolve, symbol))
+
+
 @app.get("/api/v1/coverage")
-def coverage():
+def coverage(source: Literal["mock", "market"] = "mock"):
+    if source == "market":
+        return {"as_of": now(), "scope": "按代码检索 · 逐标的验证",
+                "items": [{"market": region, "searchable": None, "quote": "腾讯行情", "history": "东方财富",
+                           "realtime": "定时刷新 · 可能延迟",
+                           "trading": "独立模拟模式" if region == "US" else "行情与自选",
+                           "external": "巨潮公告 · Yahoo Finance RSS" if region == "CN" else "Yahoo Finance RSS"}
+                          for region in ("US", "CN", "HK")]}
     return {"as_of": now(), "scope": "本地预置样例集",
             "items": [{"market": value, "searchable": len(market.search_symbols("", value)),
                        "quote": "模拟", "history": "模拟", "realtime": "模拟回放",
@@ -148,23 +188,39 @@ def coverage():
 
 
 @app.get("/api/v1/watchlist")
-def watchlist(account_id=Depends(current_account)):
+def watchlist(source: Literal["mock", "market"] = "mock", account_id=Depends(current_account)):
     with database.connection() as db:
         ids = [row["symbol"] for row in db.execute("SELECT symbol FROM watchlist WHERE account_id=? ORDER BY rowid", (account_id,))]
-    return {"items": [market.mock_quote(instrument(symbol)) for symbol in ids]}
+    if source == "mock":
+        fixtures = [item for symbol in ids if (item := market.find_symbol(symbol))]
+        return {"items": [market.mock_quote(item) for item in fixtures]}
+    instruments = [live.from_key(symbol) for symbol in ids]
+    try:
+        result = live.quotes(instruments)
+        items = result["items"]
+        return {"items": [items.get(item["id"], item) for item in instruments], "stale": result.get("stale", False)}
+    except live.Unavailable:
+        return {"items": instruments, "unavailable": True}
 
 
 @app.put("/api/v1/watchlist/{symbol}")
 def add_watch(symbol: str, account_id=Depends(current_account)):
-    item = instrument(symbol)
+    item = listed_instrument(symbol)
+    if not market.find_symbol(symbol):
+        public_data(live.quote, item)
     with database.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        count = db.execute("SELECT COUNT(*) FROM watchlist WHERE account_id=?", (account_id,)).fetchone()[0]
+        exists = db.execute("SELECT 1 FROM watchlist WHERE account_id=? AND symbol=?", (account_id, item["id"])).fetchone()
+        if count >= 60 and not exists:
+            fail("WATCHLIST_LIMIT", "自选列表已达到 60 个标的。", 409)
         db.execute("INSERT OR IGNORE INTO watchlist(account_id,symbol) VALUES (?,?)", (account_id, item["id"]))
     return {"ok": True}
 
 
 @app.delete("/api/v1/watchlist/{symbol}")
 def remove_watch(symbol: str, account_id=Depends(current_account)):
-    item = instrument(symbol)
+    item = listed_instrument(symbol)
     with database.connection() as db:
         db.execute("DELETE FROM watchlist WHERE account_id=? AND symbol=?", (account_id, item["id"]))
     return {"ok": True}
@@ -320,7 +376,7 @@ def text_body(value):
 
 @app.get("/api/v1/threads")
 def threads(symbol: str, account_id=Depends(current_account)):
-    item = instrument(symbol)
+    item = listed_instrument(symbol)
     with database.connection() as db:
         rows = db.execute("SELECT * FROM threads WHERE symbol=? ORDER BY id DESC LIMIT 30", (item["id"],)).fetchall()
         result = []
@@ -334,7 +390,9 @@ def threads(symbol: str, account_id=Depends(current_account)):
 
 @app.post("/api/v1/threads")
 def create_thread(body: ThreadBody, account_id=Depends(current_account)):
-    item = instrument(body.symbol)
+    item = listed_instrument(body.symbol)
+    if not market.find_symbol(body.symbol):
+        public_data(live.quote, item)
     with database.connection() as db:
         count = db.execute("SELECT COUNT(*) FROM threads WHERE account_id=? AND created_at>?",
                            (account_id, datetime.fromtimestamp(time.time() - 60, timezone.utc).isoformat())).fetchone()[0]

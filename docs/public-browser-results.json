@@ -1,0 +1,12 @@
+{
+  "url": "http://10.122.198.143:22262/",
+  "checks": [
+    "Default AAPL public quote contains provider, timestamp and market timezone",
+    "Cross-market search finds non-demo 600036 and 00700.HK with its leading zero",
+    "Company disclosures, MA5/MA20, weekly candles and Beijing-time intraday render",
+    "Watchlist persists and supports market filtering, sorting and deletion",
+    "Public market page fits 320, 390, 768 and 1536px viewports",
+    "Independent demo mode still previews two AAPL shares and records the correct simulated cash",
+    "69 API responses observed with no JavaScript exceptions"
+  ]
+}
