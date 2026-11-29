@@ -53,22 +53,6 @@ def initialize():
                 price_cents INTEGER NOT NULL, created_at TEXT NOT NULL,
                 UNIQUE(account_id, idem_key)
             );
-            CREATE TABLE IF NOT EXISTS threads (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                account_id TEXT NOT NULL REFERENCES accounts(id),
-                symbol TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS comments (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                thread_id INTEGER NOT NULL REFERENCES threads(id),
-                account_id TEXT NOT NULL REFERENCES accounts(id),
-                body TEXT NOT NULL, created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS reports (
-                thread_id INTEGER NOT NULL REFERENCES threads(id),
-                account_id TEXT NOT NULL REFERENCES accounts(id),
-                created_at TEXT NOT NULL, PRIMARY KEY(thread_id, account_id)
-            );
             CREATE TABLE IF NOT EXISTS market_wallets (
                 owner_id TEXT NOT NULL REFERENCES accounts(id), currency TEXT NOT NULL,
                 account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id),
@@ -77,10 +61,6 @@ def initialize():
             CREATE TABLE IF NOT EXISTS execution_quotes (
                 order_id TEXT PRIMARY KEY REFERENCES orders(id), unit_price TEXT NOT NULL,
                 total_cents INTEGER NOT NULL, source TEXT NOT NULL, as_of TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS thread_sources (
-                thread_id INTEGER PRIMARY KEY REFERENCES threads(id), title TEXT NOT NULL,
-                url TEXT NOT NULL, source TEXT NOT NULL, published_at TEXT NOT NULL
             );
         """)
 

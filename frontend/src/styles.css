@@ -314,19 +314,6 @@ td small { color: var(--muted); }
 .context-line { margin-bottom: 24px; }
 .source-details { margin-top: 24px; max-width: 900px; }
 .source-details p { margin-block: 16px; }
-.discussion-form { display: flex; flex-direction: column; gap: 12px; margin-top: 24px; }
-.thread-citation-select { display: grid; gap: 8px; min-width: 0; }
-.thread-citation-select select { width: 100%; text-overflow: ellipsis; }
-.thread-citation { margin-block: 8px 16px; overflow-wrap: anywhere; }
-.article-discuss { margin-left: 16px; }
-.discussion-form .button { align-self: flex-end; }
-.discussion { padding-block: 24px; border-top: 1px solid var(--line); }
-.thread-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 12px; }
-.comment { background: var(--glass); padding: 12px; margin-block: 8px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
-.comment strong { font-weight: 500; color: var(--muted); }
-.reply-form { display: flex; align-items: center; gap: 12px; }
-.reply-form input { flex: 1; }
-.reply-form button { white-space: nowrap; }
 footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 20px; margin-top: 32px; color: var(--muted); font-size: 14px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(8,9,12,.74); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .order-modal { width: min(100%, 440px); background: var(--bg); }
@@ -401,8 +388,6 @@ footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wr
   .sparkline { letter-spacing: 0; }
   .portfolio-summary { gap: 20px 12px; }
   .portfolio-summary strong { font-size: 22px; }
-  .reply-form { flex-wrap: wrap; }
-  .reply-form input { flex-basis: 100%; }
   .quote-numbers > strong { font-size: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { .page-heading { animation: none; } }

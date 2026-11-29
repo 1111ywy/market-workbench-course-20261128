@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Article, Coverage, CoverageChecks, History, Insight, Instrument, MarketRow, Order, Portfolio, Preview, Quote, ResearchMetrics, Thread } from './api';
+import type { Article, Coverage, CoverageChecks, History, Insight, Instrument, MarketRow, Order, Portfolio, Preview, Quote, ResearchMetrics } from './api';
 import { api, compact, marketName, message, money, percent, priceText, signed } from './api';
 import PriceChart from './PriceChart';
 import LightField from './LightField';
 
-const labels: Record<string, string> = { market: '市场概览', watchlist: '自选行情', portfolio: '模拟组合', research: '资讯研究', community: '标的讨论', coverage: '覆盖与来源' };
+const labels: Record<string, string> = { market: '市场概览', watchlist: '自选行情', portfolio: '模拟组合', research: '资讯研究', coverage: '覆盖与来源' };
 const demoKeys = new Set(['NASDAQ:AAPL', 'NASDAQ:NVDA', 'NASDAQ:MSFT', 'NASDAQ:TSLA', 'NASDAQ:AMZN',
   'NASDAQ:GOOGL', 'SSE:000001', 'SSE:600519', 'SZSE:399001', 'SZSE:300750', 'HKEX:00700', 'HKEX:09988']);
 const featured: MarketRow[] = [
@@ -58,7 +58,6 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [insights, setInsights] = useState<Insight | null>(null);
-  const [threads, setThreads] = useState<Thread[]>([]);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [coverageChecks, setCoverageChecks] = useState<CoverageChecks | null>(null);
   const [coverageError, setCoverageError] = useState('');
@@ -71,14 +70,10 @@ export default function App() {
   const tradeLock = useRef(false);
   const idempotencyKey = useRef('');
   const [notice, setNotice] = useState('');
-  const [draft, setDraft] = useState('');
-  const [selectedArticle, setSelectedArticle] = useState('');
-  const [posting, setPosting] = useState(false);
   const [researchError, setResearchError] = useState('');
   const [researchLoading, setResearchLoading] = useState(true);
   const [researchFilter, setResearchFilter] = useState('all');
   const [researchWarning, setResearchWarning] = useState('');
-  const [discussionError, setDiscussionError] = useState('');
   const [watchBusy, setWatchBusy] = useState(false);
 
   const loadSession = useCallback(async () => {
@@ -206,23 +201,8 @@ export default function App() {
     return () => controller.abort();
   }, [symbol, retry, source]);
 
-  const loadThreads = useCallback(async () => {
-    const result = await api<{ items: Thread[] }>('/threads?symbol=' + encodeURIComponent(symbol));
-    if (currentSymbol.current === symbol) setThreads(result.items);
-  }, [symbol]);
-
   useEffect(() => {
-    if (!ready) return;
-    const controller = new AbortController();
-    setThreads([]); setDiscussionError('');
-    void api<{ items: Thread[] }>('/threads?symbol=' + encodeURIComponent(symbol), { signal: controller.signal })
-      .then(result => setThreads(result.items))
-      .catch(e => { if (!controller.signal.aborted) setDiscussionError(message(e)); });
-    return () => controller.abort();
-  }, [ready, symbol, retry]);
-
-  useEffect(() => {
-    setPreview(null); setDraft(''); setSelectedArticle('');
+    setPreview(null);
   }, [symbol]);
 
   useEffect(() => {
@@ -266,7 +246,7 @@ export default function App() {
     submittedSearch.current?.abort();
     setSource(next); setReplaying(false); setOffset(0); setSearchOpen(false);
     setInput(''); setMarket('ALL'); setWatchlist([]); setPreview(null); setNotice(''); setResearchFilter('all');
-    setPortfolio(null); setOrders([]); setSelectedArticle(''); setWalletCurrency('USD');
+    setPortfolio(null); setOrders([]); setWalletCurrency('USD');
     if (next === 'mock' && !demoKeys.has(symbol)) setSymbol('NASDAQ:AAPL');
   }
 
@@ -325,19 +305,6 @@ export default function App() {
     finally { tradeLock.current = false; setTradeBusy(false); }
   }
 
-  async function post(event: React.FormEvent) {
-    event.preventDefault();
-    if (posting || !draft.trim()) return;
-    setPosting(true);
-    try {
-      await api('/threads', { method: 'POST', body: JSON.stringify({ symbol, body: draft, article_id: selectedArticle || null }) });
-      if (currentSymbol.current === symbol) {
-        setDraft(''); setSelectedArticle(''); await loadThreads(); setNotice('讨论已发布。');
-      }
-    } catch (e) { setNotice(message(e)); }
-    finally { setPosting(false); }
-  }
-
   const watched = watchlist.some(item => item.id === symbol);
   const selectedPosition = portfolio?.positions.find(p => p.symbol === symbol);
   const tradeCurrency = source === 'market' ? quote?.currency ?? 'USD' : 'USD';
@@ -383,7 +350,6 @@ export default function App() {
         <h3>{article.title}</h3>{article.body && <p>{article.body}</p>}
         {insight && <p className="small muted">匹配词 · {insight.matched_terms.join('、') || '无'}　研究动作 · {insight.action}</p>}
         <a href={article.source_url} target="_blank" rel="noreferrer">{article.source_label} ↗</a>
-        {source === 'market' && <button className="text-button article-discuss" onClick={() => { setSelectedArticle(article.id); setView('community'); window.scrollTo({ top: 0 }); }}>引用并讨论</button>}
       </article>;
     })}</div>
     {insights && <p className="method-note small">{insights.method} · {insights.risk}</p>}
@@ -397,11 +363,11 @@ export default function App() {
       <div className="sidebar-section">工作空间</div>
       <nav aria-label="主导航">{Object.entries(labels).map(([id, label]) =>
         <button key={id} className={'nav-item ' + (view === id ? 'active' : '')} onClick={() => { setView(id); window.scrollTo({ top: 0 }); }}>
-          <span className="nav-glyph" aria-hidden="true">{{ market: '◷', watchlist: '☆', portfolio: '▱', research: '≋', community: '⌘', coverage: '◎' }[id]}</span>{label}
+          <span className="nav-glyph" aria-hidden="true">{{ market: '◷', watchlist: '☆', portfolio: '▱', research: '≋', coverage: '◎' }[id]}</span>{label}
         </button>)}</nav>
       <div className="sidebar-section watch-heading"><span>我的自选</span><span>{watchlist.length.toString().padStart(2, '0')}</span></div>
       <div className="sidebar-watchlist">{watchlist.length ? watchlist.slice(0, 6).map(item => <button className="watch-item" key={item.id} onClick={() => choose(item)}><span>{item.symbol}<small>{item.name}</small></span><span>{percent(item.change_pct)}</span></button>) : <p className="small muted">在标的详情中添加自选。</p>}</div>
-      <div className="sidebar-bottom"><span className="status-dot" />课堂体验账户<p className="small muted">模拟资金 · USD 10,000 起始</p><a href="/docs" target="_blank" rel="noreferrer" className="small">API 文档 ↗</a></div>
+      <div className="sidebar-bottom"><span className="status-dot" />个人模拟账户<p className="small muted">模拟资金 · USD 10,000 起始</p><a href="/docs" target="_blank" rel="noreferrer" className="small">API 文档 ↗</a></div>
     </aside>
 
     <div className="workspace">
@@ -523,22 +489,6 @@ export default function App() {
           </section>}
           {researchPanel}
         </>}
-        {view === 'community' && <section className="panel discussion-panel"><div className="section-head"><h2>{quote?.name || symbol} · 讨论</h2><span className="small-label">同学交流</span></div><p className="muted small">用证据交流观点，标注模拟数据与情境假设。</p>
-          <form className="discussion-form" onSubmit={post}>
-            <label htmlFor="thread-draft">分享你的观察</label>
-            <textarea id="thread-draft" required maxLength={1000} rows={3} placeholder="这份行情或资讯中，哪些证据值得继续核查？" value={draft} onChange={e => setDraft(e.target.value)} />
-            {source === 'market' && <label className="thread-citation-select">引用资讯或公告
-              <select aria-label="引用资讯或公告" value={selectedArticle} onChange={event => setSelectedArticle(event.target.value)}>
-                <option value="">无需引用</option>
-                {articles.map(article => <option key={article.id} value={article.id}>{article.source} · {article.title}</option>)}
-              </select>
-            </label>}
-            <button className="button" disabled={!ready || posting || !draft.trim()}>{posting ? '发布中…' : '发布讨论'}</button>
-          </form>
-          {discussionError && <p role="alert">{discussionError}</p>}
-          {!threads.length && <p className="empty-state">暂无讨论。成为第一个分享观察的人。</p>}
-          {threads.map(thread => <Discussion key={thread.id} thread={thread} onUpdate={loadThreads} onNotice={setNotice} />)}
-        </section>}
         {view === 'coverage' && <section className="panel">
           <div className="section-head"><h2>市场覆盖与数据来源</h2><button className="text-button" onClick={() => setRetry(n => n + 1)}>重新检查</button></div>
           <div className="table-scroll"><table><thead><tr>{['市场', '可检索', '报价 / 历史', '交易', '资讯来源'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -559,29 +509,11 @@ export default function App() {
           </div>}
         </section>}
 
-        <footer><span>澄明 · Market Workbench</span><span>课程项目 · 模拟交易与研究演示</span><a href="/report.pdf" target="_blank" rel="noreferrer">一页课程报告 ↗</a><a href="https://github.com/1111ywy/market-workbench-course-20261128" target="_blank" rel="noreferrer">代码仓库 ↗</a><a href="/api/v1/health" target="_blank" rel="noreferrer">服务状态 ↗</a></footer>
+        <footer><span>澄明 · 个人金融工作台</span><a href="/report.pdf" target="_blank" rel="noreferrer">一页课程报告 ↗</a><a href="https://github.com/1111ywy/market-workbench-course-20261128" target="_blank" rel="noreferrer">代码仓库 ↗</a><a href="/api/v1/health" target="_blank" rel="noreferrer">服务状态 ↗</a></footer>
       </main>
     </div>
     {preview && <div className="modal-backdrop"><section className="order-modal panel" role="dialog" aria-modal="true" aria-labelledby="preview-title"><h2 id="preview-title">确认模拟{preview.side === 'buy' ? '买入' : '卖出'}</h2><dl className="trade-summary"><div><dt>标的</dt><dd>{preview.symbol}</dd></div><div><dt>数量</dt><dd>{preview.quantity} 股</dd></div><div><dt>锁定价格</dt><dd>{preview.currency} {priceText(preview.price)}</dd></div><div><dt>总金额</dt><dd>{preview.currency} {money(preview.total)}</dd></div></dl>
       {preview.quote_as_of && <p className="small muted">{preview.quote_source} · 行情时间 {new Date(preview.quote_as_of).toLocaleString('zh-CN')}</p>}
       <p className="small muted">确认后更新模拟账户。</p><div className="modal-actions"><button className="button secondary" disabled={tradeBusy} onClick={() => setPreview(null)}>取消</button><button className="button" autoFocus disabled={tradeBusy} onClick={() => void confirmOrder()}>{tradeBusy ? '提交中…' : '确认成交'}</button></div></section></div>}
   </div>;
-}
-
-function Discussion({ thread, onUpdate, onNotice }: { thread: Thread; onUpdate: () => Promise<void>; onNotice: (v: string) => void }) {
-  const [reply, setReply] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function respond(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy || !reply.trim()) return;
-    setBusy(true);
-    try {
-      await api('/threads/' + thread.id + '/comments', { method: 'POST', body: JSON.stringify({ body: reply }) });
-      setReply(''); await onUpdate();
-    } catch (e) { onNotice(message(e)); }
-    finally { setBusy(false); }
-  }
-  return <article className="discussion"><div className="article-meta"><span>{thread.author} {thread.mine ? '· 我' : ''}</span><time>{new Date(thread.created_at).toLocaleString('zh-CN')}</time></div><p className="thread-body">{thread.body}</p>
-    {thread.citation && <p className="small thread-citation">{thread.citation.source} · {new Date(thread.citation.published_at).toLocaleDateString('zh-CN')} · <a href={thread.citation.url} target="_blank" rel="noreferrer">{thread.citation.title} ↗</a></p>}
-    {thread.comments.map((comment, index) => <p key={index} className="comment"><strong>{comment.author}</strong> {comment.body}</p>)}<form onSubmit={respond} className="reply-form"><input aria-label={'回复讨论 ' + thread.id} maxLength={500} placeholder="回复这条讨论…" value={reply} onChange={e => setReply(e.target.value)} required /><button className="text-button" disabled={busy || !reply.trim()}>回复</button><button type="button" className="text-button" onClick={() => { void api('/threads/' + thread.id + '/report', { method: 'POST' }).then(() => onNotice('举报已记录，待维护者处理。')).catch(e => onNotice(message(e))); }}>举报</button></form></article>;
 }

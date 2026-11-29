@@ -24,7 +24,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Market Workbench", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="Market Workbench", version="1.2.1", lifespan=lifespan)
 origins = [s.strip() for s in os.environ.get("ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173").split(",")]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
                    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "Idempotency-Key"])
@@ -451,85 +451,6 @@ def market_portfolio(owner_id):
                          "unrealized": sum(profit for _, profit in values) / 100 if complete else None})
     return {"balances": balances, "positions": positions, "valuation": "腾讯公开报价估值",
             "stale": stale or any(position["price"] is None for position in positions)}
-
-
-class ThreadBody(BaseModel):
-    symbol: str
-    body: str = Field(min_length=1, max_length=1000)
-    article_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{20}$")
-
-
-class CommentBody(BaseModel):
-    body: str = Field(min_length=1, max_length=500)
-
-
-def text_body(value):
-    value = value.strip()
-    if not value:
-        fail("EMPTY_CONTENT", "请输入内容。")
-    return value
-
-
-@app.get("/api/v1/threads")
-def threads(symbol: str, account_id=Depends(current_account)):
-    item = listed_instrument(symbol)
-    with database.connection() as db:
-        rows = db.execute("SELECT * FROM threads WHERE symbol=? ORDER BY id DESC LIMIT 30", (item["id"],)).fetchall()
-        result = []
-        for row in rows:
-            comments = db.execute("SELECT * FROM comments WHERE thread_id=? ORDER BY id", (row["id"],)).fetchall()
-            citation = db.execute("SELECT title,url,source,published_at FROM thread_sources WHERE thread_id=?",
-                                  (row["id"],)).fetchone()
-            result.append({"id": row["id"], "author": "同学 " + row["account_id"][:6], "body": row["body"],
-                           "created_at": row["created_at"], "mine": row["account_id"] == account_id,
-                           "citation": dict(citation) if citation else None,
-                           "comments": [{"body": r["body"], "author": "同学 " + r["account_id"][:6], "created_at": r["created_at"]} for r in comments]})
-    return {"items": result}
-
-
-@app.post("/api/v1/threads")
-def create_thread(body: ThreadBody, account_id=Depends(current_account)):
-    item = listed_instrument(body.symbol)
-    if not market.find_symbol(body.symbol):
-        public_data(live.quote, item)
-    content = text_body(body.body)
-    citation = None
-    if body.article_id:
-        result = public_data(public_content.research, public_data(live.resolve, item["id"]))
-        citation = next((row for row in result["items"] if row["id"] == body.article_id), None)
-        if not citation:
-            fail("ARTICLE_NOT_FOUND", "此标的的资讯列表已更新，请重新选择引用。", 404)
-    with database.connection() as db:
-        db.execute("BEGIN IMMEDIATE")
-        count = db.execute("SELECT COUNT(*) FROM threads WHERE account_id=? AND created_at>?",
-                           (account_id, datetime.fromtimestamp(time.time() - 60, timezone.utc).isoformat())).fetchone()[0]
-        if count >= 5:
-            fail("RATE_LIMIT", "发帖较频繁，请稍后再试。", 429)
-        cursor = db.execute("INSERT INTO threads(account_id,symbol,body,created_at) VALUES (?,?,?,?)",
-                            (account_id, item["id"], content, now()))
-        if citation:
-            db.execute("INSERT INTO thread_sources VALUES (?,?,?,?,?)",
-                       (cursor.lastrowid, citation["title"], citation["source_url"], citation["source"], citation["published_at"]))
-    return {"id": cursor.lastrowid}
-
-
-@app.post("/api/v1/threads/{thread_id}/comments")
-def create_comment(thread_id: int, body: CommentBody, account_id=Depends(current_account)):
-    with database.connection() as db:
-        if not db.execute("SELECT 1 FROM threads WHERE id=?", (thread_id,)).fetchone():
-            fail("THREAD_NOT_FOUND", "讨论不存在。", 404)
-        db.execute("INSERT INTO comments(thread_id,account_id,body,created_at) VALUES (?,?,?,?)",
-                   (thread_id, account_id, text_body(body.body), now()))
-    return {"ok": True}
-
-
-@app.post("/api/v1/threads/{thread_id}/report")
-def report_thread(thread_id: int, account_id=Depends(current_account)):
-    with database.connection() as db:
-        if not db.execute("SELECT 1 FROM threads WHERE id=?", (thread_id,)).fetchone():
-            fail("THREAD_NOT_FOUND", "讨论不存在。", 404)
-        db.execute("INSERT OR IGNORE INTO reports VALUES (?,?,?)", (thread_id, account_id, now()))
-    return {"ok": True, "message": "举报已记录，待维护者处理。"}
 
 
 static_dir = Path(os.environ.get("STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist")).resolve()

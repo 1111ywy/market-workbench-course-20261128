@@ -37,13 +37,9 @@ POST /orders/preview 接收 symbol、side、quantity、offset。quantity 为正�
 
 POST /orders 接收 preview_id，必须带 Idempotency-Key 请求头。相同账户的同键重试返回同一成交。键被用于不同预览、快照过期、余额或股数不足返回 409。无法通过签名校验的预览返回 400。验证与余额、成本、订单更新位于同一 SQLite 写事务内。
 
-## 教学研究与社区
+## 教学研究
 
 GET /news?symbol= 和 GET /insights?symbol= 分别返回自编资讯情境和关键词研究卡。
-
-GET /threads?symbol=、POST /threads、POST /threads/{id}/comments、POST /threads/{id}/report 支持讨论、回复和举报。帖子保存作者和时间，客户端以纯文本呈现。发帖限制为每账户每分钟 5 条。
-
-POST /threads 可传当前标的的 `article_id`。服务端在该标的资讯结果中验证引用并保存标题、源、原文 URL 和发布时刻，后续读取通过 `citation` 返回。
 
 ## 错误与时间
 

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import database, live, main, market, public_content
+from app import database, live, main, market
 
 
 class WorkbenchTests(unittest.TestCase):
@@ -55,18 +55,6 @@ class WorkbenchTests(unittest.TestCase):
             view = self.client.get("/api/v1/portfolio?source=market").json()
             self.assertIsNone(view["positions"][0]["market_value"])
             self.assertTrue(view["stale"])
-
-    def test_discussion_citation_is_resolved_for_the_selected_symbol(self):
-        article = {"id": "0123456789abcdef0123", "title": "Public disclosure", "source": "SEC EDGAR",
-                   "source_url": "https://www.sec.gov/Archives/edgar/sample", "published_at": "2026-11-28T12:00:00Z"}
-        with patch.object(public_content, "research", side_effect=lambda item: {"items": [article] if item["symbol"] == "AAPL" else []}):
-            data = {"body": "Check the underlying announcement", "article_id": article["id"]}
-            created = self.client.post("/api/v1/threads", json={**data, "symbol": "AAPL"})
-            absent = self.client.post("/api/v1/threads", json={**data, "symbol": "NVDA"})
-            self.assertEqual(created.status_code, 200)
-            self.assertEqual(absent.status_code, 404)
-        entry = self.other.get("/api/v1/threads?symbol=AAPL").json()["items"][0]
-        self.assertEqual(entry["citation"]["url"], article["source_url"])
 
     def preview(self, side="buy", quantity=2, offset=0, client=None, symbol="AAPL"):
         response = (client or self.client).post("/api/v1/orders/preview", json={
@@ -158,17 +146,6 @@ class WorkbenchTests(unittest.TestCase):
         self.client.post("/api/v1/session")
         self.assertEqual(before, self.client.cookies["workbench_session"])
         self.assertEqual(self.client.get("/api/v1/portfolio").json()["cash"], 9627.52)
-
-    def test_community_comments_reports_and_symbol_isolation(self):
-        response = self.client.post("/api/v1/threads", json={"symbol": "AAPL", "body": "<script>sample</script>"})
-        thread_id = response.json()["id"]
-        self.assertEqual(self.other.post(f"/api/v1/threads/{thread_id}/comments", json={"body": "教学回复"}).status_code, 200)
-        self.assertEqual(self.other.post(f"/api/v1/threads/{thread_id}/report").status_code, 200)
-        threads = self.client.get("/api/v1/threads?symbol=AAPL").json()["items"]
-        self.assertEqual(threads[0]["body"], "<script>sample</script>")
-        self.assertEqual(len(threads[0]["comments"]), 1)
-        self.assertEqual(self.client.get("/api/v1/threads?symbol=NVDA").json()["items"], [])
-        self.assertEqual(self.client.post("/api/v1/threads", json={"symbol": "AAPL", "body": " "}).status_code, 400)
 
     def test_origin_rejection_and_research_provenance(self):
         self.assertEqual(self.client.put("/api/v1/watchlist/AAPL", headers={"Origin": "https://untrusted.example"}).status_code, 403)
