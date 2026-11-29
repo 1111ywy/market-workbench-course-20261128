@@ -1,0 +1,199 @@
+{
+  "release": "/home/s2024212262/market-workbench-app/releases/release-20261129-070523-modules",
+  "previous_release": "/home/s2024212262/market-workbench-app/releases/release-20261129-061927-public",
+  "pid": 654082,
+  "listen": "0.0.0.0:22262",
+  "health": {
+    "status": "ok",
+    "data_source": "public-market",
+    "compatibility_default": "mock",
+    "timestamp": "2026-11-29T07:07:13.053939+00:00",
+    "storage": "sqlite",
+    "version": "1.2.0"
+  },
+  "pinned_tests": 15,
+  "preflight": {
+    "market_samples": [
+      {
+        "symbol": "NASDAQ:AAPL",
+        "price": 358.54,
+        "as_of": "2026-11-27T13:00:01-05:00",
+        "currency": "USD",
+        "points": {
+          "1D": 211,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "SSE:600519",
+        "price": 1472.36,
+        "as_of": "2026-11-27T16:14:54+08:00",
+        "currency": "CNY",
+        "points": {
+          "1D": 241,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "HKEX:00700",
+        "price": 352.0,
+        "as_of": "2026-11-27T16:09:04+08:00",
+        "currency": "HKD",
+        "points": {
+          "1D": 331,
+          "1M": 22,
+          "1Y": 52
+        }
+      },
+      {
+        "symbol": "NYSE:TSM",
+        "price": 353.34,
+        "as_of": "2026-11-27T13:03:43-05:00",
+        "currency": "USD",
+        "points": {
+          "1D": 211,
+          "1M": 22,
+          "1Y": 52
+        }
+      }
+    ],
+    "module_checks": {
+      "NASDAQ:AAPL": {
+        "filings": 8,
+        "source": "SEC EDGAR",
+        "example": "https://www.sec.gov/Archives/edgar/data/320193/000114036126042798/ef20085077_8k.htm",
+        "observations": 22,
+        "ma20": 349.153,
+        "quantity": 2,
+        "total": 717.08,
+        "currency": "USD"
+      },
+      "SSE:600519": {
+        "filings": 8,
+        "source": "巨潮资讯 · 公司公告",
+        "example": "https://static.cninfo.com.cn/finalpage/2026-11-28/1225692814.PDF",
+        "observations": 22,
+        "ma20": 1450.889,
+        "quantity": 2,
+        "total": 2944.72,
+        "currency": "CNY"
+      },
+      "HKEX:00700": {
+        "filings": 8,
+        "source": "香港交易所披露易",
+        "example": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1118/2026111800448.pdf",
+        "observations": 22,
+        "ma20": 381.0,
+        "quantity": 2,
+        "total": 704.0,
+        "currency": "HKD"
+      }
+    },
+    "coverage": {
+      "items": [
+        {
+          "market": "US",
+          "directory": {
+            "count": 13271,
+            "source": "Nasdaq Trader",
+            "url": "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt",
+            "scope": "目录非测试代码，含 ETF 等证券",
+            "checked_at": "2026-11-29T07:07:04.402780+00:00",
+            "stale": false
+          },
+          "samples": [
+            {
+              "symbol": "NASDAQ:AAPL",
+              "available": true,
+              "as_of": "2026-11-27T13:00:01-05:00",
+              "stale": false
+            },
+            {
+              "symbol": "NYSE:TSM",
+              "available": true,
+              "as_of": "2026-11-27T13:03:43-05:00",
+              "stale": false
+            }
+          ]
+        },
+        {
+          "market": "CN",
+          "directory": {
+            "count": 6189,
+            "source": "巨潮资讯",
+            "url": "https://www.cninfo.com.cn/new/data/szse_stock.json",
+            "scope": "目录中标记为 A 股的去重代码",
+            "checked_at": "2026-11-29T07:07:02.026414+00:00",
+            "stale": false
+          },
+          "samples": [
+            {
+              "symbol": "SSE:600519",
+              "available": true,
+              "as_of": "2026-11-27T16:14:54+08:00",
+              "stale": false
+            },
+            {
+              "symbol": "SZSE:300750",
+              "available": true,
+              "as_of": "2026-11-27T16:14:15+08:00",
+              "stale": false
+            }
+          ]
+        },
+        {
+          "market": "HK",
+          "directory": {
+            "count": 2813,
+            "source": "港交所证券名录",
+            "url": "https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx",
+            "scope": "目录 Equity 分类",
+            "published": "Updated as at 30/11/2026",
+            "checked_at": "2026-11-29T07:07:12.077207+00:00",
+            "stale": false
+          },
+          "samples": [
+            {
+              "symbol": "HKEX:00700",
+              "available": true,
+              "as_of": "2026-11-27T16:09:04+08:00",
+              "stale": false
+            },
+            {
+              "symbol": "HKEX:01810",
+              "available": true,
+              "as_of": "2026-11-27T16:09:01+08:00",
+              "stale": false
+            }
+          ]
+        }
+      ],
+      "as_of": "2026-11-29T07:07:12.288889+00:00"
+    },
+    "balances": [
+      {
+        "currency": "USD",
+        "cash": 9282.92,
+        "realized": 0.0,
+        "equity": 10000.0,
+        "unrealized": 0.0
+      },
+      {
+        "currency": "CNY",
+        "cash": 97055.28,
+        "realized": 0.0,
+        "equity": 100000.0,
+        "unrealized": 0.0
+      },
+      {
+        "currency": "HKD",
+        "cash": 99296.0,
+        "realized": 0.0,
+        "equity": 100000.0,
+        "unrealized": 0.0
+      }
+    ]
+  }
+}

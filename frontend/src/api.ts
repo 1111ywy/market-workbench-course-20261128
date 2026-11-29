@@ -34,15 +34,21 @@ export type MarketRow = Instrument & Partial<Pick<Quote, 'price' | 'change_pct' 
 export type Point = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type History = { points: Point[]; source: string; as_of: string; notice?: string; source_url?: string; timezone?: string; stale?: boolean };
 export type Portfolio = {
-  cash: number; equity: number; realized: number; unrealized: number;
-  positions: { symbol: string; name: string; quantity: number; average_cost: number; price: number; market_value: number; unrealized: number }[];
+  cash?: number; equity?: number; realized?: number; unrealized?: number;
+  balances?: Balance[];
+  valuation: string;
+  stale?: boolean;
+  positions: { symbol: string; name: string; quantity: number; average_cost: number; currency?: string; price: number | null; market_value: number | null; unrealized: number | null; quote_as_of?: string; quote_source?: string }[];
 };
-export type Order = { id: string; symbol: string; side: string; quantity: number; price: number; total: number; created_at: string };
-export type Preview = { preview_id: string; symbol: string; side: string; quantity: number; price: number; total: number; expires_at: number };
-export type Article = { id: string; title: string; body: string; source: string; source_url: string; source_label: string; published_at: string; kind?: 'news' | 'filing' };
+export type Balance = { currency: string; cash: number; equity: number | null; realized: number; unrealized: number | null };
+export type Order = { id: string; symbol: string; side: string; quantity: number; price: number; total: number; created_at: string; currency: string; quote_as_of?: string; quote_source?: string };
+export type Preview = { preview_id: string; symbol: string; side: string; quantity: number; price: number; total: number; expires_at: number; currency: string; quote_as_of?: string; quote_source?: string };
+export type Article = { id: string; title: string; body: string; source: string; source_url: string; source_label: string; published_at: string; kind?: 'news' | 'filing'; topic?: string };
 export type Insight = { method: string; risk: string; items: { news_id: string; label: string; evidence: string; matched_terms: string[]; source_url: string; action: string }[] };
-export type Thread = { id: number; author: string; body: string; created_at: string; mine: boolean; comments: { body: string; author: string; created_at: string }[] };
+export type Thread = { id: number; author: string; body: string; created_at: string; mine: boolean; citation: { title: string; url: string; source: string; published_at: string } | null; comments: { body: string; author: string; created_at: string }[] };
 export type Coverage = { scope: string; items: { market: string; searchable: number | null; quote: string; history: string; realtime: string; trading: string; external: string }[] };
+export type CoverageChecks = { as_of: string; items: { market: string; directory: { count: number; source: string; url: string; scope: string; checked_at: string; published?: string; stale: boolean } | null; samples: { symbol: string; available: boolean; as_of: string | null; stale: boolean }[] }[] };
+export type ResearchMetrics = { symbol: string; source: string; source_url: string; as_of: string; stale: boolean; daily_observations: number; latest_close: number; ma5?: number; ma20?: number; return_5d: number | null };
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const aborter = new AbortController();
@@ -69,6 +75,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
 const moneyFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const money = (n: number | null | undefined) => n == null ? '—' : moneyFormat.format(n);
+const priceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+export const priceText = (n: number | null | undefined) => n == null ? '—' : priceFormat.format(n);
 export const signed = (n: number | null | undefined) => n == null ? '—' : (n > 0 ? '+' : '') + money(n);
 export const percent = (n: number | null | undefined) => n == null ? '—' : signed(n) + '%';
 export const compact = (n: number | null, unit = '') => n == null ? '—' : new Intl.NumberFormat('zh-CN', { notation: 'compact' }).format(n) + (unit ? ' ' + unit : '');

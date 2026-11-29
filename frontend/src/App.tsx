@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Article, Coverage, History, Insight, Instrument, MarketRow, Order, Portfolio, Preview, Quote, Thread } from './api';
-import { api, compact, marketName, message, money, percent, signed } from './api';
+import type { Article, Coverage, CoverageChecks, History, Insight, Instrument, MarketRow, Order, Portfolio, Preview, Quote, ResearchMetrics, Thread } from './api';
+import { api, compact, marketName, message, money, percent, priceText, signed } from './api';
 import PriceChart from './PriceChart';
 import LightField from './LightField';
 
@@ -37,6 +37,8 @@ export default function App() {
   const [shape, setShape] = useState('area');
   const [movingAverages, setMovingAverages] = useState(false);
   const [source, setSource] = useState<'market' | 'mock'>('market');
+  const activeSource = useRef(source);
+  activeSource.current = source;
   const quote = lastQuote?.id === symbol && lastQuote.data_mode === source ? lastQuote : null;
   const [pulse, setPulse] = useState(0);
   const [overview, setOverview] = useState<{ items: MarketRow[]; stale?: boolean }>();
@@ -50,11 +52,18 @@ export default function App() {
   const [watchMarket, setWatchMarket] = useState('ALL');
   const [watchSort, setWatchSort] = useState('saved');
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [accountError, setAccountError] = useState('');
+  const [accountUpdate, setAccountUpdate] = useState(0);
+  const [walletCurrency, setWalletCurrency] = useState('USD');
   const [orders, setOrders] = useState<Order[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [insights, setInsights] = useState<Insight | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const [coverageChecks, setCoverageChecks] = useState<CoverageChecks | null>(null);
+  const [coverageError, setCoverageError] = useState('');
+  const [metrics, setMetrics] = useState<ResearchMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState('');
   const [side, setSide] = useState('buy');
   const [quantity, setQuantity] = useState('1');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -63,6 +72,7 @@ export default function App() {
   const idempotencyKey = useRef('');
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState('');
+  const [selectedArticle, setSelectedArticle] = useState('');
   const [posting, setPosting] = useState(false);
   const [researchError, setResearchError] = useState('');
   const [researchLoading, setResearchLoading] = useState(true);
@@ -71,20 +81,28 @@ export default function App() {
   const [discussionError, setDiscussionError] = useState('');
   const [watchBusy, setWatchBusy] = useState(false);
 
-  const refreshAccount = useCallback(async () => {
-    const [p, o] = await Promise.all([
-      api<Portfolio>('/portfolio'), api<{ items: Order[] }>('/orders'),
-    ]);
-    setPortfolio(p); setOrders(o.items);
-  }, []);
-
   const loadSession = useCallback(async () => {
     try {
       await api('/session', { method: 'POST' });
       setReady(true);
-      await refreshAccount();
     } catch (e) { setNotice(message(e)); }
-  }, [refreshAccount]);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    setAccountError('');
+    void Promise.all([
+      api<Portfolio>('/portfolio?source=' + source, options),
+      api<{ items: Order[] }>('/orders?source=' + source, options),
+    ]).then(([holdings, history]) => {
+      setPortfolio(holdings); setOrders(history.items);
+    }).catch(error => {
+      if (!controller.signal.aborted) setAccountError(message(error));
+    });
+    return () => controller.abort();
+  }, [ready, source, accountUpdate, pulse]);
 
   useEffect(() => { void loadSession(); }, [loadSession]);
   useEffect(() => {
@@ -93,6 +111,24 @@ export default function App() {
       .then(setCoverage).catch(e => { if (!controller.signal.aborted) setNotice(message(e)); });
     return () => controller.abort();
   }, [retry, source]);
+
+  useEffect(() => {
+    if (view !== 'coverage' || source !== 'market') return;
+    const controller = new AbortController();
+    setCoverageError('');
+    void api<CoverageChecks>('/coverage/checks', { signal: controller.signal })
+      .then(setCoverageChecks).catch(error => { if (!controller.signal.aborted) setCoverageError(message(error)); });
+    return () => controller.abort();
+  }, [view, source, retry]);
+
+  useEffect(() => {
+    if (view !== 'research' || source !== 'market') return;
+    const controller = new AbortController();
+    setMetricsError(''); setMetrics(null);
+    void api<ResearchMetrics>('/research/metrics?symbol=' + encodeURIComponent(symbol), { signal: controller.signal })
+      .then(setMetrics).catch(error => { if (!controller.signal.aborted) setMetricsError(message(error)); });
+    return () => controller.abort();
+  }, [view, source, symbol, retry]);
 
   useEffect(() => {
     if (source !== 'market') return;
@@ -186,7 +222,7 @@ export default function App() {
   }, [ready, symbol, retry]);
 
   useEffect(() => {
-    setPreview(null); setDraft('');
+    setPreview(null); setDraft(''); setSelectedArticle('');
   }, [symbol]);
 
   useEffect(() => {
@@ -230,6 +266,7 @@ export default function App() {
     submittedSearch.current?.abort();
     setSource(next); setReplaying(false); setOffset(0); setSearchOpen(false);
     setInput(''); setMarket('ALL'); setWatchlist([]); setPreview(null); setNotice(''); setResearchFilter('all');
+    setPortfolio(null); setOrders([]); setSelectedArticle(''); setWalletCurrency('USD');
     if (next === 'mock' && !demoKeys.has(symbol)) setSymbol('NASDAQ:AAPL');
   }
 
@@ -264,9 +301,9 @@ export default function App() {
     tradeLock.current = true; setTradeBusy(true);
     try {
       const result = await api<Preview>('/orders/preview', {
-        method: 'POST', body: JSON.stringify({ symbol, side, quantity: Number(quantity), offset }),
+        method: 'POST', body: JSON.stringify({ symbol, side, quantity: Number(quantity), offset, source }),
       });
-      if (currentSymbol.current !== symbol) return;
+      if (currentSymbol.current !== symbol || activeSource.current !== source) return;
       idempotencyKey.current = crypto.randomUUID?.() || 'request_' + Date.now() + '_' + Math.random().toString(36).slice(2);
       setPreview(result);
     } catch (e) { setNotice(message(e)); }
@@ -282,8 +319,8 @@ export default function App() {
         body: JSON.stringify({ preview_id: preview.preview_id }),
       });
       setPreview(null);
-      setNotice('模拟' + (result.side === 'buy' ? '买入' : '卖出') + '已成交，' + result.quantity + ' 股 × USD ' + money(result.price));
-      await refreshAccount();
+      setNotice('模拟' + (result.side === 'buy' ? '买入' : '卖出') + '已成交，' + result.quantity + ' 股 × ' + result.currency + ' ' + priceText(result.price));
+      setAccountUpdate(value => value + 1);
     } catch (e) { setNotice(message(e)); }
     finally { tradeLock.current = false; setTradeBusy(false); }
   }
@@ -293,15 +330,22 @@ export default function App() {
     if (posting || !draft.trim()) return;
     setPosting(true);
     try {
-      await api('/threads', { method: 'POST', body: JSON.stringify({ symbol, body: draft }) });
-      setDraft(''); await loadThreads(); setNotice('讨论已发布。');
+      await api('/threads', { method: 'POST', body: JSON.stringify({ symbol, body: draft, article_id: selectedArticle || null }) });
+      if (currentSymbol.current === symbol) {
+        setDraft(''); setSelectedArticle(''); await loadThreads(); setNotice('讨论已发布。');
+      }
     } catch (e) { setNotice(message(e)); }
     finally { setPosting(false); }
   }
 
   const watched = watchlist.some(item => item.id === symbol);
   const selectedPosition = portfolio?.positions.find(p => p.symbol === symbol);
-  const canTrade = source === 'mock' && ready && portfolio !== null && quote?.data_mode === 'mock' && quote.id === symbol && quote.currency === 'USD' && !quote.index;
+  const tradeCurrency = source === 'market' ? quote?.currency ?? 'USD' : 'USD';
+  const shownCurrency = view === 'portfolio' && source === 'market' ? walletCurrency : tradeCurrency;
+  const balance = source === 'market' ? portfolio?.balances?.find(item => item.currency === shownCurrency) : portfolio;
+  const visiblePositions = portfolio?.positions.filter(item => source === 'mock' || item.currency === walletCurrency) ?? [];
+  const visibleOrders = orders.filter(item => source === 'mock' || item.currency === walletCurrency);
+  const canTrade = ready && !!balance && !!quote && !quote.index && !quote.stale && (source === 'market' || quote.currency === 'USD');
   const visibleWatch = watchlist.filter(item => watchMarket === 'ALL' || item.market === watchMarket);
   if (watchSort !== 'saved') {
     const direction = watchSort === 'gainers' ? -1 : 1;
@@ -315,11 +359,16 @@ export default function App() {
   const quoteTime = quote?.timezone ? new Intl.DateTimeFormat('zh-CN', {
     dateStyle: 'medium', timeStyle: 'medium', timeZone: quote.timezone,
   }).format(new Date(quote.as_of)) : '';
+  const portfolioLink = () => {
+    setWalletCurrency(tradeCurrency);
+    setView('portfolio');
+    window.scrollTo({ top: 0 });
+  };
 
   const researchPanel = <section className="panel research-panel" aria-labelledby="research-title">
     <div className="section-head"><h2 id="research-title">{source === 'market' ? '新闻与公告' : '资讯与研究'}</h2>{source === 'mock' && <span className="small-label">教学情境</span>}</div>
     {source === 'market' ? <div className="market-pills research-filters" role="group" aria-label="资讯分类">
-      {[['all', '全部'], ['news', '新闻'], ...(quote?.market === 'CN' && !quote.index ? [['filing', '公告']] : [])].map(([id, label]) =>
+      {[['all', '全部'], ['news', '新闻'], ['filing', '公告']].map(([id, label]) =>
         <button key={id} className={researchFilter === id ? 'selected' : ''} aria-pressed={researchFilter === id} onClick={() => setResearchFilter(id)}>{label}</button>)}
       {quote?.market === 'HK' && <a className="small" href="https://www.hkexnews.hk/index_c.htm" target="_blank" rel="noreferrer">披露易公告查询 ↗</a>}
     </div> : <p className="muted small">自编情境用于演示关键词研究流程。</p>}
@@ -330,10 +379,11 @@ export default function App() {
     <div className="article-list">{visibleArticles.map(article => {
       const insight = insights?.items.find(item => item.news_id === article.id);
       return <article className="article" key={article.id}>
-        <div className="article-meta"><span>{article.source} · {new Date(article.published_at).toLocaleDateString('zh-CN')}</span>{insight && <span className="research-label">{insight.label}</span>}</div>
+        <div className="article-meta"><span>{article.source} · {new Date(article.published_at).toLocaleDateString('zh-CN')}</span>{(article.topic || insight) && <span className="research-label">{article.topic || insight?.label}</span>}</div>
         <h3>{article.title}</h3>{article.body && <p>{article.body}</p>}
         {insight && <p className="small muted">匹配词 · {insight.matched_terms.join('、') || '无'}　研究动作 · {insight.action}</p>}
         <a href={article.source_url} target="_blank" rel="noreferrer">{article.source_label} ↗</a>
+        {source === 'market' && <button className="text-button article-discuss" onClick={() => { setSelectedArticle(article.id); setView('community'); window.scrollTo({ top: 0 }); }}>引用并讨论</button>}
       </article>;
     })}</div>
     {insights && <p className="method-note small">{insights.method} · {insights.risk}</p>}
@@ -381,6 +431,7 @@ export default function App() {
           <label className="data-status"><span className="status-dot" /><span className="sr-only">数据模式</span><select aria-label="数据模式" value={source} onChange={event => changeSource(event.target.value === 'mock' ? 'mock' : 'market')}><option value="market">公开行情</option><option value="mock">模拟演练</option></select><small>{source === 'market' ? '每 30 秒更新报价 · 可能延迟' : '合成样例 · 含模拟委托'}</small></label>
         </div>
         {notice && <div className="notice" role="status"><span>{notice}</span><button aria-label="关闭提示" className="text-button" onClick={() => setNotice('')}>×</button>{!ready && <button className="text-button" onClick={() => void loadSession()}>重新连接</button>}</div>}
+        {accountError && (view === 'market' || view === 'portfolio') && <div className="notice" role="alert">{accountError}<button className="text-button" onClick={() => setAccountUpdate(n => n + 1)}>重试账户</button></div>}
 
         {view === 'market' && <>
           {source === 'market' && <div className="market-strip">{(overview?.items ?? featured).map(item => <button className={'ticker ' + (symbol === item.id ? 'current' : '')} key={item.id} onClick={() => choose(item)}><span className="small muted">{item.name} · {item.exchange}</span><strong>{item.symbol}</strong><span className="ticker-change">{money(item.price)} <span>{overview?.stale ? '缓存 · ' : ''}{percent(item.change_pct)}</span></span></button>)}</div>}
@@ -390,7 +441,7 @@ export default function App() {
                 <div className="quote-top"><div className="market-pills" role="group" aria-label="搜索市场筛选">{Object.entries(marketName).map(([key, label]) => <button key={key} className={market === key ? 'selected' : ''} onClick={() => { setMarket(key); setSearchOpen(true); }}>{label}</button>)}</div><button className={'watch-toggle ' + (watched ? 'selected' : '')} disabled={!ready || watchBusy || !quote || loading} onClick={() => void toggleWatch()} aria-pressed={watched}>{watched ? '★ 已加入自选' : '☆ 添加自选'}</button></div>
                 {error ? <div className="empty-state"><h2>暂时无法加载行情</h2><p>{error}</p><button className="button" onClick={() => setRetry(v => v + 1)}>重新查询</button></div> : quote ? <>
                   <div className="quote-identity"><div className="symbol-avatar">{quote.symbol.slice(0, 1)}</div><div><h2 id="quote-title">{quote.name} <span>{quote.symbol}</span></h2><p className="small muted">{[quote.english, quote.exchange, quote.currency].filter(Boolean).join(' · ')}</p></div><span className="small-label">{loading ? '正在更新' : quote.stale ? '缓存报价' : quote.data_mode === 'mock' ? '模拟报价' : '公开报价'}</span></div>
-                  <div className="quote-numbers"><strong data-testid="quote-price">{money(quote.price)}</strong><span className="quote-currency">{quote.currency}</span>{quote.change != null && <span className="quote-change">{quote.change > 0 ? '↗ 上涨 ' : quote.change < 0 ? '↘ 下跌 ' : '持平 '}{signed(quote.change)} <span>({percent(quote.change_pct)})</span></span>}</div>
+                  <div className="quote-numbers"><strong data-testid="quote-price">{priceText(quote.price)}</strong><span className="quote-currency">{quote.currency}</span>{quote.change != null && <span className="quote-change">{quote.change > 0 ? '↗ 上涨 +' : quote.change < 0 ? '↘ 下跌 ' : '持平 '}{priceText(quote.change)} <span>({percent(quote.change_pct)})</span></span>}</div>
                   <div className="chart-source quote-timestamp"><span>{quote.source_url ? <a href={quote.source_url} target="_blank" rel="noreferrer">{quote.source} ↗</a> : quote.source} · {quote.notice}{quoteTime && ' · ' + quoteTime + ' (' + quote.timezone + ')'}</span>{source === 'market' && <button className="text-button" onClick={() => setPulse(v => v + 1)}>刷新报价</button>}</div>
                   <div className="chart-toolbar"><div className="range-pills" role="group" aria-label="历史范围">{['1D', '5D', '1M', '3M', '1Y'].map(r => <button key={r} className={range === r ? 'selected' : ''} aria-pressed={range === r} onClick={() => { setRange(r); if (r === '1D') setShape('area'); }}>{r === '1D' ? '分时' : r}</button>)}</div>
                     <select aria-label="图表类型" value={shape} onChange={e => { setShape(e.target.value); if (e.target.value === 'week') setRange('1Y'); else if (e.target.value === 'candles' && range === '1D') setRange('1M'); }}><option value="area">面积线</option><option value="candles">日 K</option><option value="week">周 K</option></select>
@@ -404,19 +455,20 @@ export default function App() {
               {researchPanel}
             </div>
             <aside className="market-secondary">
-              {source === 'mock' ? <section className="panel trade-panel" aria-labelledby="trade-title"><div className="section-head"><h2 id="trade-title">模拟委托</h2></div><p className="small muted">USD 账户 · 即时成交 · 零手续费</p>
+              <section className="panel trade-panel" aria-labelledby="trade-title"><div className="section-head"><h2 id="trade-title">模拟委托</h2></div><p className="small muted">{source === 'market' ? '参考公开报价' : '参考合成样例'} · {tradeCurrency} 模拟资金</p>
                 <form onSubmit={previewOrder}><div className="trade-side" role="group" aria-label="买卖方向"><button type="button" className={side === 'buy' ? 'selected' : ''} onClick={() => { setSide('buy'); setPreview(null); }}>买入</button><button type="button" className={side === 'sell' ? 'selected' : ''} onClick={() => { setSide('sell'); setPreview(null); }}>卖出</button></div>
                   <label className="field-label" htmlFor="quantity">委托数量<span>整股</span></label><input id="quantity" type="number" min="1" max="100000" step="1" required value={quantity} onChange={e => { setQuantity(e.target.value); setPreview(null); }} />
-                  <dl className="trade-summary"><div><dt>参考价格</dt><dd>{quote?.currency} {quote ? money(quote.price) : '—'}</dd></div><div><dt>预估金额</dt><dd>{quote?.currency} {quote && Number(quantity) > 0 ? money(Number(quantity) * quote.price) : '—'}</dd></div><div><dt>可用现金</dt><dd>USD {portfolio ? money(portfolio.cash) : '—'}</dd></div><div><dt>当前持仓</dt><dd>{selectedPosition?.quantity || 0} 股</dd></div></dl>
+                  <dl className="trade-summary"><div><dt>参考价格</dt><dd>{tradeCurrency} {priceText(quote?.price)}</dd></div><div><dt>预估金额</dt><dd>{tradeCurrency} {quote && Number(quantity) > 0 ? money(Number(quantity) * quote.price) : '—'}</dd></div><div><dt>可用现金</dt><dd>{tradeCurrency} {money(balance?.cash)}</dd></div><div><dt>当前持仓</dt><dd>{selectedPosition?.quantity || 0} 股</dd></div></dl>
                   <button className="button trade-submit" disabled={!canTrade || tradeBusy || loading}>{tradeBusy ? '处理中…' : '预览' + (side === 'buy' ? '买入' : '卖出') + '委托'}<span aria-hidden="true">↗</span></button>
                 </form>
-                {!canTrade && ready && <p className="small muted trade-footnote">本期交易支持 USD 股票，当前市场可查询和自选。</p>}
-                <p className="small muted trade-footnote">订单确认后记入模拟持仓。报价预览有效期 120 秒。</p>
-              </section> : <section className="panel"><div className="section-head"><h2>自选快览</h2><button className="text-button" onClick={() => setView('watchlist')}>查看全部</button></div>
+                {quote?.index && <p className="small muted trade-footnote">指数可查询和自选。</p>}
+                {quote?.stale && <p className="small muted trade-footnote">当前为缓存报价，刷新成功后可预览。</p>}
+                <p className="small muted trade-footnote">教学模型按整数股、零手续费模拟成交。预览报价锁定 120 秒。</p>
+              </section>{source === 'market' && <section className="panel"><div className="section-head"><h2>自选快览</h2><button className="text-button" onClick={() => setView('watchlist')}>查看全部</button></div>
                 {watchError && <p className="small muted" role="status">{watchError}</p>}
                 {watchlist.length ? <ul className="watch-preview">{watchlist.slice(0, 6).map(item => <li key={item.id}><button className="watch-item" onClick={() => choose(item)}><span>{item.name}<small>{item.symbol}</small></span><span>{money(item.price)}<small>{percent(item.change_pct)}</small></span></button></li>)}</ul> : <p className="small muted">在行情页添加要持续关注的标的。</p>}
               </section>}
-              <section className="panel balance-panel"><h2>模拟账户</h2><span className="small muted">总资产 · USD</span><p className="balance-value">{portfolio ? money(portfolio.equity) : '—'}</p><div className="balance-line"><span>浮动盈亏</span><strong>{signed(portfolio?.unrealized || 0)}</strong></div><div className="balance-line"><span>已实现盈亏</span><strong>{signed(portfolio?.realized || 0)}</strong></div>{source === 'market' && <button className="text-button account-link" onClick={() => changeSource('mock')}>进入模拟演练 ↗</button>}<button className="text-button account-link" onClick={() => setView('portfolio')}>查看模拟组合 ↗</button></section>
+              <section className="panel balance-panel"><h2>模拟账户</h2><span className="small muted">总资产 · {tradeCurrency}</span><p className="balance-value">{money(balance?.equity)}</p><div className="balance-line"><span>浮动盈亏</span><strong>{signed(balance?.unrealized)}</strong></div><div className="balance-line"><span>已实现盈亏</span><strong>{signed(balance?.realized)}</strong></div><button className="text-button account-link" onClick={portfolioLink}>查看模拟组合 ↗</button></section>
             </aside>
           </div>
         </>}
@@ -435,23 +487,84 @@ export default function App() {
         </section>}
 
         {view === 'portfolio' && <>
-          <section className="panel portfolio-summary"><div><span className="small muted">总资产 · USD</span><strong>{portfolio ? money(portfolio.equity) : '—'}</strong></div><div><span className="small muted">可用现金</span><strong>{portfolio ? money(portfolio.cash) : '—'}</strong></div><div><span className="small muted">已实现盈亏</span><strong>{signed(portfolio?.realized || 0)}</strong></div><div><span className="small muted">浮动盈亏</span><strong>{signed(portfolio?.unrealized || 0)}</strong></div></section>
-          <section className="panel"><div className="section-head"><h2>我的持仓</h2><span className="small muted">按基准模拟报价估值</span></div><div className="table-scroll"><table><thead><tr>{['标的', '股数', '成本均价', '市值', '浮动盈亏', '操作'].map(x => <th key={x}>{x}</th>)}</tr></thead><tbody>{portfolio?.positions.map(p => <tr key={p.symbol}><td>{p.name}<small>{p.symbol}</small></td><td>{p.quantity}</td><td>{money(p.average_cost)}</td><td>{money(p.market_value)}</td><td>{signed(p.unrealized)}</td><td><button className="text-button" onClick={() => { changeSource('mock'); choose(p.symbol); }}>查看 ↗</button></td></tr>)}</tbody></table></div>{!portfolio?.positions.length && <div className="empty-state"><p>模拟成交后可在此查看持仓和成本。</p><button className="button" onClick={() => { changeSource('mock'); setView('market'); }}>开始模拟委托</button></div>}</section>
-          <section className="panel"><div className="section-head"><h2>成交记录</h2><span className="small muted">仅模拟即时成交</span></div><div className="table-scroll"><table><thead><tr>{['时间', '标的', '方向', '股数', '成交价', '金额'].map(x => <th key={x}>{x}</th>)}</tr></thead><tbody>{orders.map(o => <tr key={o.id}><td>{new Date(o.created_at).toLocaleString('zh-CN')}</td><td>{o.symbol}</td><td>{o.side === 'buy' ? '买入' : '卖出'}</td><td>{o.quantity}</td><td>{money(o.price)}</td><td>{money(o.total)}</td></tr>)}</tbody></table></div>{!orders.length && <p className="empty-state">尚无成交记录。</p>}</section>
+          {source === 'market' && <div className="market-pills context-line" role="group" aria-label="模拟账户币种">{['USD', 'CNY', 'HKD'].map(currency => <button key={currency} onClick={() => setWalletCurrency(currency)} className={walletCurrency === currency ? 'selected' : ''} aria-pressed={walletCurrency === currency}>{currency}</button>)}</div>}
+          {portfolio?.stale && <p className="notice" role="status">部分持仓使用缓存报价或暂缺估值，请查看每行的报价时间。</p>}
+          <section className="panel portfolio-summary">
+            <div><span className="small muted">总资产 · {shownCurrency}</span><strong>{money(balance?.equity)}</strong></div>
+            <div><span className="small muted">可用现金</span><strong>{money(balance?.cash)}</strong></div>
+            <div><span className="small muted">已实现盈亏</span><strong>{signed(balance?.realized)}</strong></div>
+            <div><span className="small muted">浮动盈亏</span><strong>{signed(balance?.unrealized)}</strong></div>
+          </section>
+          <section className="panel"><div className="section-head"><h2>我的持仓</h2><span className="small muted">{portfolio?.valuation}</span></div>
+            {visiblePositions.length ? <div className="table-scroll"><table><thead><tr>{['标的', '股数', '成本均价', '现价 / 报价时间', '市值', '浮动盈亏'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>{visiblePositions.map(position => <tr key={position.symbol}><td><button className="text-button" onClick={() => choose(position.symbol)}>{position.name}</button><small>{position.symbol}</small></td><td>{position.quantity}</td><td>{priceText(position.average_cost)}</td>
+                <td>{priceText(position.price)}{position.quote_as_of && <small>{position.quote_source} · {new Date(position.quote_as_of).toLocaleString('zh-CN')}</small>}</td><td>{money(position.market_value)}</td><td>{signed(position.unrealized)}</td></tr>)}</tbody></table></div>
+              : <div className="empty-state"><p>{portfolio ? '当前币种尚无持仓。' : '正在加载持仓…'}</p><button className="button" onClick={() => setView('market')}>查看行情</button></div>}
+          </section>
+          <section className="panel"><div className="section-head"><h2>模拟成交记录</h2></div>
+            {visibleOrders.length ? <div className="table-scroll"><table><thead><tr>{['成交时间', '标的', '方向', '股数', '成交价 / 报价时间', '金额'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>{visibleOrders.map(order => <tr key={order.id}><td>{new Date(order.created_at).toLocaleString('zh-CN')}</td><td>{order.symbol}</td><td>{order.side === 'buy' ? '买入' : '卖出'}</td><td>{order.quantity}</td>
+                <td>{priceText(order.price)}{order.quote_as_of && <small>{order.quote_source} · {new Date(order.quote_as_of).toLocaleString('zh-CN')}</small>}</td><td>{money(order.total)}</td></tr>)}</tbody></table></div> : <p className="empty-state">尚无该币种的成交记录。</p>}
+          </section>
         </>}
-        {view === 'research' && <><p className="context-line">当前标的 · {quote?.name || symbol}　<span className="muted">通过顶部搜索切换研究对象</span></p>{researchPanel}</>}
+        {view === 'research' && <>
+          <p className="context-line">当前标的 · {quote?.name || symbol}　<span className="muted">通过顶部搜索切换研究对象</span></p>
+          {source === 'market' && <section className="panel" aria-labelledby="observations-title">
+            <div className="section-head"><h2 id="observations-title">行情观察</h2></div>
+            {metricsError ? <p role="alert">{metricsError} <button className="text-button" onClick={() => setRetry(n => n + 1)}>重试</button></p>
+              : metrics?.symbol === symbol ? <>
+                <dl className="quote-metrics">{[
+                  ['最新日线收盘', priceText(metrics.latest_close)], ['近 5 个交易日涨跌幅', percent(metrics.return_5d)],
+                  ['MA5', priceText(metrics.ma5)], ['MA20', priceText(metrics.ma20)],
+                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+                <p className="small muted">基于 {metrics.daily_observations} 个不复权日线观测值 · 截至 {metrics.as_of.slice(0, 10)}{metrics.stale && ' · 缓存'} · <a href={metrics.source_url} target="_blank" rel="noreferrer">{metrics.source} ↗</a></p>
+                <p className="small muted">查阅最新业绩、股息与风险披露时，可结合下方的来源和日期核对事件与价格变化。</p>
+              </> : <p className="small muted">正在计算日线指标…</p>}
+          </section>}
+          {researchPanel}
+        </>}
         {view === 'community' && <section className="panel discussion-panel"><div className="section-head"><h2>{quote?.name || symbol} · 讨论</h2><span className="small-label">同学交流</span></div><p className="muted small">用证据交流观点，标注模拟数据与情境假设。</p>
-          <form className="discussion-form" onSubmit={post}><label htmlFor="thread-draft">分享你的观察</label><textarea id="thread-draft" required maxLength={1000} rows={3} placeholder="这份行情或资讯中，哪些证据值得继续核查？" value={draft} onChange={e => setDraft(e.target.value)} /><button className="button" disabled={!ready || posting || !draft.trim()}>{posting ? '发布中…' : '发布讨论'}</button></form>
+          <form className="discussion-form" onSubmit={post}>
+            <label htmlFor="thread-draft">分享你的观察</label>
+            <textarea id="thread-draft" required maxLength={1000} rows={3} placeholder="这份行情或资讯中，哪些证据值得继续核查？" value={draft} onChange={e => setDraft(e.target.value)} />
+            {source === 'market' && <label className="thread-citation-select">引用资讯或公告
+              <select aria-label="引用资讯或公告" value={selectedArticle} onChange={event => setSelectedArticle(event.target.value)}>
+                <option value="">无需引用</option>
+                {articles.map(article => <option key={article.id} value={article.id}>{article.source} · {article.title}</option>)}
+              </select>
+            </label>}
+            <button className="button" disabled={!ready || posting || !draft.trim()}>{posting ? '发布中…' : '发布讨论'}</button>
+          </form>
           {discussionError && <p role="alert">{discussionError}</p>}
           {!threads.length && <p className="empty-state">暂无讨论。成为第一个分享观察的人。</p>}
           {threads.map(thread => <Discussion key={thread.id} thread={thread} onUpdate={loadThreads} onNotice={setNotice} />)}
         </section>}
-        {view === 'coverage' && <section className="panel"><div className="section-head"><h2>市场覆盖与数据来源</h2><span className="small-label">{coverage?.scope || '加载中'}</span></div><div className="table-scroll"><table><thead><tr>{['市场', '可检索', '报价 / 历史', '更新', '交易', '资讯来源'].map(x => <th key={x}>{x}</th>)}</tr></thead><tbody>{coverage?.items.map(item => <tr key={item.market}><td>{marketName[item.market]}</td><td>{item.searchable ?? '按标的查询'}</td><td>{item.quote} / {item.history}</td><td>{item.realtime}</td><td>{item.trading}</td><td>{item.external}</td></tr>)}</tbody></table></div><div className="source-details"><h3>数据口径</h3>{source === 'market' ? <><p>行情页显示来源提供的报价时间。分时图按北京时间显示，日 K 与周 K 使用不复权数据。</p><p>公开接口可能限流、延迟或缺少个别证券。请求失败时显示最后一次成功的数据及缓存标记，或显示错误。</p><p>真实逐笔行情、全交易所覆盖和券商交易需要相应授权与账户。</p></> : <p>模拟行情由证券键派生固定种子，回放每 4 秒更新报价，模拟组合按样例基准价估值。</p>}</div></section>}
+        {view === 'coverage' && <section className="panel">
+          <div className="section-head"><h2>市场覆盖与数据来源</h2><button className="text-button" onClick={() => setRetry(n => n + 1)}>重新检查</button></div>
+          <div className="table-scroll"><table><thead><tr>{['市场', '可检索', '报价 / 历史', '交易', '资讯来源'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{coverage?.items.map(item => <tr key={item.market}><td>{marketName[item.market]}</td><td>{item.searchable ?? '按标的查询'}</td><td>{item.quote} / {item.history}</td><td>{item.trading}</td><td>{item.external}</td></tr>)}</tbody></table></div>
+          {source === 'market' && <div className="source-details">
+            <h3>证券目录与报价抽样</h3>
+            <p className="small muted">目录数量采用各源定义。报价抽样分母为下表列出的标的数。</p>
+            {coverageError ? <p role="alert">{coverageError}</p> : coverageChecks ? <>
+              <p className="small muted">检查时间 · {new Date(coverageChecks.as_of).toLocaleString('zh-CN')}</p>
+              <div className="table-scroll"><table><thead><tr>{['市场', '目录数量与口径', '抽样报价', '标的与源时间'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{coverageChecks.items.map(item => <tr key={item.market}>
+                  <td>{marketName[item.market]}</td>
+                  <td>{item.directory ? <><strong>{item.directory.count.toLocaleString('zh-CN')}</strong> · <a href={item.directory.url} target="_blank" rel="noreferrer">{item.directory.source} ↗</a><small>{item.directory.scope}{item.directory.stale && ' · 缓存'}{item.directory.published && ' · ' + item.directory.published}</small></> : '目录暂不可用'}</td>
+                  <td>{item.samples.filter(sample => sample.available).length} / {item.samples.length}</td>
+                  <td>{item.samples.map(sample => <small key={sample.symbol}>{sample.symbol} · {sample.as_of ? new Date(sample.as_of).toLocaleString('zh-CN') : '报价暂不可用'}{sample.stale && ' · 缓存'}</small>)}</td>
+                </tr>)}</tbody></table></div>
+            </> : <p className="small muted" role="status">正在检查目录与样本报价…</p>}
+          </div>}
+        </section>}
 
         <footer><span>澄明 · Market Workbench</span><span>课程项目 · 模拟交易与研究演示</span><a href="/report.pdf" target="_blank" rel="noreferrer">一页课程报告 ↗</a><a href="https://github.com/1111ywy/market-workbench-course-20261128" target="_blank" rel="noreferrer">代码仓库 ↗</a><a href="/api/v1/health" target="_blank" rel="noreferrer">服务状态 ↗</a></footer>
       </main>
     </div>
-    {preview && <div className="modal-backdrop"><section className="order-modal panel" role="dialog" aria-modal="true" aria-labelledby="preview-title"><p className="eyebrow">ORDER PREVIEW · PAPER</p><h2 id="preview-title">确认模拟{preview.side === 'buy' ? '买入' : '卖出'}</h2><dl className="trade-summary"><div><dt>标的</dt><dd>{preview.symbol}</dd></div><div><dt>数量</dt><dd>{preview.quantity} 股</dd></div><div><dt>锁定价格</dt><dd>USD {money(preview.price)}</dd></div><div><dt>总金额</dt><dd>USD {money(preview.total)}</dd></div></dl><p className="small muted">固定报价快照 · 零手续费 · 确认后更新模拟账户</p><div className="modal-actions"><button className="button secondary" disabled={tradeBusy} onClick={() => setPreview(null)}>取消</button><button className="button" autoFocus disabled={tradeBusy} onClick={() => void confirmOrder()}>{tradeBusy ? '提交中…' : '确认成交'}</button></div></section></div>}
+    {preview && <div className="modal-backdrop"><section className="order-modal panel" role="dialog" aria-modal="true" aria-labelledby="preview-title"><h2 id="preview-title">确认模拟{preview.side === 'buy' ? '买入' : '卖出'}</h2><dl className="trade-summary"><div><dt>标的</dt><dd>{preview.symbol}</dd></div><div><dt>数量</dt><dd>{preview.quantity} 股</dd></div><div><dt>锁定价格</dt><dd>{preview.currency} {priceText(preview.price)}</dd></div><div><dt>总金额</dt><dd>{preview.currency} {money(preview.total)}</dd></div></dl>
+      {preview.quote_as_of && <p className="small muted">{preview.quote_source} · 行情时间 {new Date(preview.quote_as_of).toLocaleString('zh-CN')}</p>}
+      <p className="small muted">确认后更新模拟账户。</p><div className="modal-actions"><button className="button secondary" disabled={tradeBusy} onClick={() => setPreview(null)}>取消</button><button className="button" autoFocus disabled={tradeBusy} onClick={() => void confirmOrder()}>{tradeBusy ? '提交中…' : '确认成交'}</button></div></section></div>}
   </div>;
 }
 
@@ -468,5 +581,7 @@ function Discussion({ thread, onUpdate, onNotice }: { thread: Thread; onUpdate: 
     } catch (e) { onNotice(message(e)); }
     finally { setBusy(false); }
   }
-  return <article className="discussion"><div className="article-meta"><span>{thread.author} {thread.mine ? '· 我' : ''}</span><time>{new Date(thread.created_at).toLocaleString('zh-CN')}</time></div><p className="thread-body">{thread.body}</p>{thread.comments.map((comment, index) => <p key={index} className="comment"><strong>{comment.author}</strong> {comment.body}</p>)}<form onSubmit={respond} className="reply-form"><input aria-label={'回复讨论 ' + thread.id} maxLength={500} placeholder="回复这条讨论…" value={reply} onChange={e => setReply(e.target.value)} required /><button className="text-button" disabled={busy || !reply.trim()}>回复</button><button type="button" className="text-button" onClick={() => { void api('/threads/' + thread.id + '/report', { method: 'POST' }).then(() => onNotice('举报已记录，待维护者处理。')).catch(e => onNotice(message(e))); }}>举报</button></form></article>;
+  return <article className="discussion"><div className="article-meta"><span>{thread.author} {thread.mine ? '· 我' : ''}</span><time>{new Date(thread.created_at).toLocaleString('zh-CN')}</time></div><p className="thread-body">{thread.body}</p>
+    {thread.citation && <p className="small thread-citation">{thread.citation.source} · {new Date(thread.citation.published_at).toLocaleDateString('zh-CN')} · <a href={thread.citation.url} target="_blank" rel="noreferrer">{thread.citation.title} ↗</a></p>}
+    {thread.comments.map((comment, index) => <p key={index} className="comment"><strong>{comment.author}</strong> {comment.body}</p>)}<form onSubmit={respond} className="reply-form"><input aria-label={'回复讨论 ' + thread.id} maxLength={500} placeholder="回复这条讨论…" value={reply} onChange={e => setReply(e.target.value)} required /><button className="text-button" disabled={busy || !reply.trim()}>回复</button><button type="button" className="text-button" onClick={() => { void api('/threads/' + thread.id + '/report', { method: 'POST' }).then(() => onNotice('举报已记录，待维护者处理。')).catch(e => onNotice(message(e))); }}>举报</button></form></article>;
 }

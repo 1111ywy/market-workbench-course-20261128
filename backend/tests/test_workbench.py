@@ -5,10 +5,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import database, main, market
+from app import database, live, main, market, public_content
 
 
 class WorkbenchTests(unittest.TestCase):
@@ -27,6 +28,45 @@ class WorkbenchTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         database.DATABASE = self.original_db
         self.temp.cleanup()
+
+    def test_public_market_fill_keeps_native_currency_and_subcent_price(self):
+        item = live.from_key("HKEX:00700")
+        quote = {**item, "price": 0.035, "stale": False, "source": "腾讯行情",
+                 "as_of": "2026-11-27T16:09:04+08:00"}
+        with patch.object(live, "quote", return_value=quote), patch.object(live, "quotes", return_value={"items": {item["id"]: quote}}):
+            response = self.client.post("/api/v1/orders/preview", json={
+                "symbol": item["id"], "side": "buy", "quantity": 10, "source": "market",
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+            preview = response.json()
+            self.assertEqual(preview["total"], 0.35)
+            order = self.submit(preview["preview_id"]).json()
+            self.assertEqual(order["price"], 0.035)
+            self.assertEqual(order["currency"], "HKD")
+            self.assertEqual(order, self.submit(preview["preview_id"]).json())
+            self.assertEqual(self.client.get("/api/v1/orders?source=market").json()["items"], [order])
+            view = self.client.get("/api/v1/portfolio?source=market").json()
+            self.assertEqual(view["positions"][0]["price"], 0.035)
+            self.assertEqual(view["positions"][0]["market_value"], 0.35)
+            self.assertEqual(next(row["cash"] for row in view["balances"] if row["currency"] == "HKD"), 99999.65)
+            self.assertEqual(self.client.get("/api/v1/portfolio").json()["cash"], 10000)
+            self.assertEqual(self.other.get("/api/v1/orders?source=market").json()["items"], [])
+        with patch.object(live, "quotes", side_effect=live.Unavailable("offline")):
+            view = self.client.get("/api/v1/portfolio?source=market").json()
+            self.assertIsNone(view["positions"][0]["market_value"])
+            self.assertTrue(view["stale"])
+
+    def test_discussion_citation_is_resolved_for_the_selected_symbol(self):
+        article = {"id": "0123456789abcdef0123", "title": "Public disclosure", "source": "SEC EDGAR",
+                   "source_url": "https://www.sec.gov/Archives/edgar/sample", "published_at": "2026-11-28T12:00:00Z"}
+        with patch.object(public_content, "research", side_effect=lambda item: {"items": [article] if item["symbol"] == "AAPL" else []}):
+            data = {"body": "Check the underlying announcement", "article_id": article["id"]}
+            created = self.client.post("/api/v1/threads", json={**data, "symbol": "AAPL"})
+            absent = self.client.post("/api/v1/threads", json={**data, "symbol": "NVDA"})
+            self.assertEqual(created.status_code, 200)
+            self.assertEqual(absent.status_code, 404)
+        entry = self.other.get("/api/v1/threads?symbol=AAPL").json()["items"][0]
+        self.assertEqual(entry["citation"]["url"], article["source_url"])
 
     def preview(self, side="buy", quantity=2, offset=0, client=None, symbol="AAPL"):
         response = (client or self.client).post("/api/v1/orders/preview", json={

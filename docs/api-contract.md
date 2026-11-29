@@ -10,7 +10,9 @@
 - `GET /quotes/{symbol}?source=market` 返回腾讯公开报价。标明 `is_mock: false`、`as_of`、`timezone`、`source_url` 和可空行情字段。成交量单位由 `volume_unit` 说明。
 - `GET /history/{symbol}?range=1M&interval=1d&source=market` 返回东方财富 OHLCV。1D 返回最新交易日分时，周 K 使用 `interval=1w`。日、周 K 不复权。
 - `GET /market-overview` 批量获取首页关注标的。 `GET /watchlist?source=market` 对已保存标的批量查价，上游异常时保留自选条目，报价字段可以缺失。
-- `GET /research?symbol=SSE:600519` 返回真实资讯或公告元数据。每条记录带原文、日期、`kind` 和来源，部分资讯源故障通过 `unavailable_sources` 表达。
+- `GET /research?symbol=SSE:600519` 返回 Yahoo Finance RSS 新闻及所在市场的公司披露，带原文、日期、`kind`、`topic` 和来源。部分资讯源故障通过 `unavailable_sources` 表达。
+- `GET /research/metrics?symbol=NASDAQ:AAPL` 使用不复权日线计算 5 个交易日涨跌幅、MA5、MA20。响应含样本数、截止日和来源。
+- `GET /coverage/checks` 返回目录数量、统计口径、读取时间和样本报价结果。目录分母来自各自数据源，报价抽样分母来自 `samples`。
 - 已成功缓存的公开数据在重取失败时可带 `stale: true` 返回。首次故障返回 `SOURCE_UNAVAILABLE` 与 502。秒级轮询只代表应用检查新数据的频率，交易所报价的实际时效以源时间为准。
 
 ## 证券与来源
@@ -31,6 +33,8 @@ GET /watchlist、PUT /watchlist/{symbol}、DELETE /watchlist/{symbol} 操作自�
 
 POST /orders/preview 接收 symbol、side、quantity、offset。quantity 为正整数。offset 是演示回放偏移的分币数，范围 -500 到 500。返回签名 preview_id、价格、总额与 expires_at。
 
+传入 `source: "market"` 后，服务器以公开报价生成预览，忽略教学回放偏移。成交记录保存原精度单价、原币种、报价和成交两个时间。该模式涉及独立模拟钱包 USD、CNY 与 HKD。使用 `GET /orders?source=market`、`GET /portfolio?source=market` 查询，组合按市场报价估值，缺价时相应总资产、盈亏和持仓市值可空。
+
 POST /orders 接收 preview_id，必须带 Idempotency-Key 请求头。相同账户的同键重试返回同一成交。键被用于不同预览、快照过期、余额或股数不足返回 409。无法通过签名校验的预览返回 400。验证与余额、成本、订单更新位于同一 SQLite 写事务内。
 
 ## 教学研究与社区
@@ -38,6 +42,8 @@ POST /orders 接收 preview_id，必须带 Idempotency-Key 请求头。相同账
 GET /news?symbol= 和 GET /insights?symbol= 分别返回自编资讯情境和关键词研究卡。
 
 GET /threads?symbol=、POST /threads、POST /threads/{id}/comments、POST /threads/{id}/report 支持讨论、回复和举报。帖子保存作者和时间，客户端以纯文本呈现。发帖限制为每账户每分钟 5 条。
+
+POST /threads 可传当前标的的 `article_id`。服务端在该标的资讯结果中验证引用并保存标题、源、原文 URL 和发布时刻，后续读取通过 `citation` 返回。
 
 ## 错误与时间
 

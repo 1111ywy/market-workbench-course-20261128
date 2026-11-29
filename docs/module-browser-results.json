@@ -1,0 +1,9 @@
+{
+  "url": "http://10.122.198.143:22262/",
+  "checks": [
+    "Online public-quote orders on USD, CNY and HKD use provider timestamp and update separate wallet balances",
+    "Holdings show latest quote provenance, currencies can switch, and fills persist after reload",
+    "Research renders actual MA20 and SEC disclosure and passes the selected source to the discussion editor",
+    "Coverage lists three real directories and sample results; narrow screens fit with no JavaScript exceptions"
+  ]
+}

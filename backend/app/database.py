@@ -69,6 +69,19 @@ def initialize():
                 account_id TEXT NOT NULL REFERENCES accounts(id),
                 created_at TEXT NOT NULL, PRIMARY KEY(thread_id, account_id)
             );
+            CREATE TABLE IF NOT EXISTS market_wallets (
+                owner_id TEXT NOT NULL REFERENCES accounts(id), currency TEXT NOT NULL,
+                account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id),
+                PRIMARY KEY(owner_id, currency)
+            );
+            CREATE TABLE IF NOT EXISTS execution_quotes (
+                order_id TEXT PRIMARY KEY REFERENCES orders(id), unit_price TEXT NOT NULL,
+                total_cents INTEGER NOT NULL, source TEXT NOT NULL, as_of TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS thread_sources (
+                thread_id INTEGER PRIMARY KEY REFERENCES threads(id), title TEXT NOT NULL,
+                url TEXT NOT NULL, source TEXT NOT NULL, published_at TEXT NOT NULL
+            );
         """)
 
 
@@ -88,3 +101,18 @@ def create_account():
         db.execute("INSERT INTO accounts(id,token_hash) VALUES (?,?)",
                    (account_id, hashlib.sha256(token.encode()).hexdigest()))
     return account_id, token
+
+
+STARTING_BALANCES = {"USD": 10000, "CNY": 100000, "HKD": 100000}
+
+
+def market_wallet(db, owner_id, currency):
+    row = db.execute("SELECT account_id FROM market_wallets WHERE owner_id=? AND currency=?",
+                     (owner_id, currency)).fetchone()
+    if row:
+        return row["account_id"]
+    wallet_id = secrets.token_hex(12)
+    db.execute("INSERT INTO accounts(id,token_hash,cash_cents) VALUES (?,?,?)",
+               (wallet_id, secrets.token_hex(32), STARTING_BALANCES[currency] * 100))
+    db.execute("INSERT INTO market_wallets VALUES (?,?,?)", (owner_id, currency, wallet_id))
+    return wallet_id

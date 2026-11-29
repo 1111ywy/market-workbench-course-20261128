@@ -315,6 +315,10 @@ td small { color: var(--muted); }
 .source-details { margin-top: 24px; max-width: 900px; }
 .source-details p { margin-block: 16px; }
 .discussion-form { display: flex; flex-direction: column; gap: 12px; margin-top: 24px; }
+.thread-citation-select { display: grid; gap: 8px; min-width: 0; }
+.thread-citation-select select { width: 100%; text-overflow: ellipsis; }
+.thread-citation { margin-block: 8px 16px; overflow-wrap: anywhere; }
+.article-discuss { margin-left: 16px; }
 .discussion-form .button { align-self: flex-end; }
 .discussion { padding-block: 24px; border-top: 1px solid var(--line); }
 .thread-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 12px; }

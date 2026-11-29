@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import database, live, market
+from . import database, live, market, public_content
 
 
 @asynccontextmanager
@@ -24,7 +24,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Market Workbench", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Market Workbench", version="1.2.0", lifespan=lifespan)
 origins = [s.strip() for s in os.environ.get("ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173").split(",")]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
                    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "Idempotency-Key"])
@@ -98,7 +98,7 @@ def now():
 @app.get("/api/v1/health")
 def health():
     return {"status": "ok", "data_source": "public-market", "compatibility_default": "mock",
-            "timestamp": now(), "storage": "sqlite", "version": "1.1.0"}
+            "timestamp": now(), "storage": "sqlite", "version": app.version}
 
 
 @app.post("/api/v1/session")
@@ -167,7 +167,17 @@ def insights(symbol: str):
 
 @app.get("/api/v1/research")
 def research(symbol: str):
-    return public_data(live.research, public_data(live.resolve, symbol))
+    return public_data(public_content.research, public_data(live.resolve, symbol))
+
+
+@app.get("/api/v1/research/metrics")
+def research_metrics(symbol: str):
+    return public_data(public_content.metrics, public_data(live.resolve, symbol))
+
+
+@app.get("/api/v1/coverage/checks")
+def coverage_checks():
+    return public_content.coverage()
 
 
 @app.get("/api/v1/coverage")
@@ -176,8 +186,8 @@ def coverage(source: Literal["mock", "market"] = "mock"):
         return {"as_of": now(), "scope": "按代码检索 · 逐标的验证",
                 "items": [{"market": region, "searchable": None, "quote": "腾讯行情", "history": "东方财富",
                            "realtime": "定时刷新 · 可能延迟",
-                           "trading": "独立模拟模式" if region == "US" else "行情与自选",
-                           "external": "巨潮公告 · Yahoo Finance RSS" if region == "CN" else "Yahoo Finance RSS"}
+                           "trading": "公开价模拟委托",
+                           "external": {"CN": "巨潮资讯", "US": "SEC EDGAR", "HK": "披露易"}[region] + " · Yahoo Finance RSS"}
                           for region in ("US", "CN", "HK")]}
     return {"as_of": now(), "scope": "本地预置样例集",
             "items": [{"market": value, "searchable": len(market.search_symbols("", value)),
@@ -231,6 +241,7 @@ class OrderPreview(BaseModel):
     side: Literal["buy", "sell"]
     quantity: int = Field(strict=True, ge=1, le=100000)
     offset: int = Field(default=0, ge=-500, le=500)
+    source: Literal["mock", "market"] = "mock"
 
 
 class OrderSubmission(BaseModel):
@@ -261,20 +272,41 @@ def unpack_preview(token, account_id):
 
 @app.post("/api/v1/orders/preview")
 def preview(body: OrderPreview, account_id=Depends(current_account)):
-    item = instrument(body.symbol)
-    if item["currency"] != "USD" or item.get("index"):
-        fail("MARKET_NOT_TRADABLE", "该模拟账户仅支持 USD 股票，其他市场可查询与加入自选。", 409)
-    price = market.cents(market.mock_quote(item, body.offset)["price"])
+    if body.source == "market":
+        item = public_data(live.resolve, body.symbol)
+        quote = public_data(live.quote, item)
+        if quote["stale"]:
+            fail("QUOTE_STALE", "报价来源暂不可用，缓存报价可供参考。请刷新后再预览。", 409)
+        if quote.get("index") or quote["currency"] not in database.STARTING_BALANCES:
+            fail("MARKET_NOT_TRADABLE", "当前标的只支持查询与自选。", 409)
+        unit_price = market.Decimal(str(quote["price"]))
+        provenance = {"unit_price": str(unit_price), "quote_source": quote["source"],
+                      "quote_as_of": quote["as_of"], "currency": quote["currency"]}
+    else:
+        item = instrument(body.symbol)
+        if item["currency"] != "USD" or item.get("index"):
+            fail("MARKET_NOT_TRADABLE", "教学样例仅支持 USD 股票模拟委托。", 409)
+        unit_price = market.money(market.mock_quote(item, body.offset)["price"])
+        provenance = {}
+    total_cents = market.cents(unit_price * body.quantity)
+    if total_cents < 1:
+        fail("AMOUNT_TOO_SMALL", "成交金额低于 0.01，请增加股数。", 409)
     payload = {"symbol": item["id"], "side": body.side, "quantity": body.quantity,
-               "price_cents": price, "expires_at": int(time.time()) + 120}
+               "price_cents": market.cents(unit_price), "expires_at": int(time.time()) + 120,
+               "source": body.source, "total_cents": total_cents, **provenance}
     return {**payload, "preview_id": make_preview(payload, account_id),
-            "total": price * body.quantity / 100, "price": price / 100, "currency": "USD", "mode": "paper"}
+            "total": total_cents / 100, "price": float(unit_price),
+            "currency": provenance.get("currency", "USD"), "mode": "paper"}
 
 
-def serialize_order(row):
-    return {"id": row["id"], "symbol": row["symbol"], "side": row["side"], "quantity": row["quantity"],
+def serialize_order(row, currency="USD", execution=None):
+    result = {"id": row["id"], "symbol": row["symbol"], "side": row["side"], "quantity": row["quantity"],
             "price": row["price_cents"] / 100, "total": row["price_cents"] * row["quantity"] / 100,
-            "created_at": row["created_at"], "status": "filled", "mode": "paper"}
+            "created_at": row["created_at"], "status": "filled", "mode": "paper", "currency": currency, "source": "mock"}
+    if execution:
+        result.update(price=float(execution["unit_price"]), total=execution["total_cents"] / 100, source="market",
+                      quote_source=execution["source"], quote_as_of=execution["as_of"])
+    return result
 
 
 @app.post("/api/v1/orders")
@@ -285,13 +317,18 @@ def submit_order(body: OrderSubmission, idempotency_key: str = Header(alias="Ide
         fail("INVALID_IDEMPOTENCY_KEY", "请使用有效的请求标识。")
     payload = unpack_preview(body.preview_id, account_id)
     digest = hashlib.sha256(body.preview_id.encode()).hexdigest()
+    market_order = payload.get("source") == "market"
+    currency = payload.get("currency", "USD")
     with database.connection() as db:
         db.execute("BEGIN IMMEDIATE")
+        if market_order:
+            account_id = database.market_wallet(db, account_id, currency)
         existing = db.execute("SELECT * FROM orders WHERE account_id=? AND idem_key=?", (account_id, idempotency_key)).fetchone()
         if existing:
             if existing["request_hash"] != digest:
                 fail("IDEMPOTENCY_CONFLICT", "该请求标识已用于另一笔订单。", 409)
-            return serialize_order(existing)
+            execution = db.execute("SELECT * FROM execution_quotes WHERE order_id=?", (existing["id"],)).fetchone() if market_order else None
+            return serialize_order(existing, currency, execution)
         if payload["expires_at"] < time.time():
             fail("PREVIEW_EXPIRED", "报价快照已过期，请重新预览。", 409)
         symbol, side = payload["symbol"], payload["side"]
@@ -300,7 +337,7 @@ def submit_order(body: OrderSubmission, idempotency_key: str = Header(alias="Ide
         position = db.execute("SELECT * FROM positions WHERE account_id=? AND symbol=?", (account_id, symbol)).fetchone()
         held = position["quantity"] if position else 0
         cost = position["cost_cents"] if position else 0
-        amount = quantity * price
+        amount = payload.get("total_cents", quantity * price)
         realized = 0
         if side == "buy":
             if amount > account["cash_cents"]:
@@ -323,19 +360,32 @@ def submit_order(body: OrderSubmission, idempotency_key: str = Header(alias="Ide
         order_id = secrets.token_hex(12)
         db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?)",
                    (order_id, account_id, idempotency_key, digest, symbol, side, quantity, price, now()))
+        execution = None
+        if market_order:
+            db.execute("INSERT INTO execution_quotes VALUES (?,?,?,?,?)",
+                       (order_id, payload["unit_price"], amount, payload["quote_source"], payload["quote_as_of"]))
+            execution = db.execute("SELECT * FROM execution_quotes WHERE order_id=?", (order_id,)).fetchone()
         row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    return serialize_order(row)
+    return serialize_order(row, currency, execution)
 
 
 @app.get("/api/v1/orders")
-def orders(account_id=Depends(current_account)):
+def orders(source: Literal["mock", "market"] = "mock", account_id=Depends(current_account)):
     with database.connection() as db:
+        if source == "market":
+            rows = db.execute("""SELECT o.*, w.currency, q.unit_price, q.total_cents, q.source, q.as_of
+                               FROM market_wallets w JOIN orders o ON o.account_id=w.account_id
+                               JOIN execution_quotes q ON q.order_id=o.id
+                               WHERE w.owner_id=? ORDER BY o.rowid DESC LIMIT 100""", (account_id,)).fetchall()
+            return {"items": [serialize_order(row, row["currency"], row) for row in rows]}
         rows = db.execute("SELECT * FROM orders WHERE account_id=? ORDER BY rowid DESC LIMIT 100", (account_id,)).fetchall()
     return {"items": [serialize_order(row) for row in rows]}
 
 
 @app.get("/api/v1/portfolio")
-def portfolio(account_id=Depends(current_account)):
+def portfolio(source: Literal["mock", "market"] = "mock", account_id=Depends(current_account)):
+    if source == "market":
+        return market_portfolio(account_id)
     with database.connection() as db:
         account = db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
         rows = db.execute("SELECT * FROM positions WHERE account_id=? AND quantity>0", (account_id,)).fetchall()
@@ -358,9 +408,55 @@ def portfolio(account_id=Depends(current_account)):
             "valuation": "基准模拟报价"}
 
 
+def market_portfolio(owner_id):
+    with database.connection() as db:
+        db.execute("BEGIN")
+        wallets = {row["currency"]: row for row in db.execute(
+            """SELECT w.currency, a.cash_cents, a.realized_cents FROM market_wallets w
+               JOIN accounts a ON a.id=w.account_id WHERE w.owner_id=?""", (owner_id,))}
+        holdings = db.execute("""SELECT p.*, w.currency FROM market_wallets w JOIN positions p
+                               ON p.account_id=w.account_id WHERE w.owner_id=? AND p.quantity>0""", (owner_id,)).fetchall()
+    by_id = {row["symbol"]: live.from_key(row["symbol"]) for row in holdings}
+    quotes = {}
+    stale = False
+    try:
+        items = list(by_id.values())
+        for start in range(0, len(items), 60):
+            batch = live.quotes(items[start:start + 60])
+            quotes.update(batch["items"])
+            stale = stale or batch.get("stale", False)
+    except live.Unavailable:
+        stale = True
+    positions, totals = [], {}
+    for row in holdings:
+        symbol, currency, quantity = row["symbol"], row["currency"], row["quantity"]
+        quote = quotes.get(symbol)
+        value = market.cents(market.Decimal(str(quote["price"])) * quantity) if quote else None
+        unrealized = value - row["cost_cents"] if value is not None else None
+        positions.append({"symbol": symbol, "name": (quote or by_id[symbol])["name"], "quantity": quantity,
+                          "currency": currency, "price": quote["price"] if quote else None,
+                          "market_value": value / 100 if value is not None else None,
+                          "unrealized": unrealized / 100 if unrealized is not None else None,
+                          "average_cost": row["cost_cents"] / quantity / 100,
+                          "quote_as_of": quote["as_of"] if quote else None, "quote_source": quote["source"] if quote else None})
+        totals.setdefault(currency, []).append((value, unrealized))
+    balances = []
+    for currency, starting in database.STARTING_BALANCES.items():
+        row = wallets.get(currency)
+        cash, realized = (row["cash_cents"], row["realized_cents"]) if row else (starting * 100, 0)
+        values = totals.get(currency, [])
+        complete = all(value is not None for value, _ in values)
+        balances.append({"currency": currency, "cash": cash / 100, "realized": realized / 100,
+                         "equity": (cash + sum(value for value, _ in values)) / 100 if complete else None,
+                         "unrealized": sum(profit for _, profit in values) / 100 if complete else None})
+    return {"balances": balances, "positions": positions, "valuation": "腾讯公开报价估值",
+            "stale": stale or any(position["price"] is None for position in positions)}
+
+
 class ThreadBody(BaseModel):
     symbol: str
     body: str = Field(min_length=1, max_length=1000)
+    article_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{20}$")
 
 
 class CommentBody(BaseModel):
@@ -382,8 +478,11 @@ def threads(symbol: str, account_id=Depends(current_account)):
         result = []
         for row in rows:
             comments = db.execute("SELECT * FROM comments WHERE thread_id=? ORDER BY id", (row["id"],)).fetchall()
+            citation = db.execute("SELECT title,url,source,published_at FROM thread_sources WHERE thread_id=?",
+                                  (row["id"],)).fetchone()
             result.append({"id": row["id"], "author": "同学 " + row["account_id"][:6], "body": row["body"],
                            "created_at": row["created_at"], "mine": row["account_id"] == account_id,
+                           "citation": dict(citation) if citation else None,
                            "comments": [{"body": r["body"], "author": "同学 " + r["account_id"][:6], "created_at": r["created_at"]} for r in comments]})
     return {"items": result}
 
@@ -393,13 +492,24 @@ def create_thread(body: ThreadBody, account_id=Depends(current_account)):
     item = listed_instrument(body.symbol)
     if not market.find_symbol(body.symbol):
         public_data(live.quote, item)
+    content = text_body(body.body)
+    citation = None
+    if body.article_id:
+        result = public_data(public_content.research, public_data(live.resolve, item["id"]))
+        citation = next((row for row in result["items"] if row["id"] == body.article_id), None)
+        if not citation:
+            fail("ARTICLE_NOT_FOUND", "此标的的资讯列表已更新，请重新选择引用。", 404)
     with database.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
         count = db.execute("SELECT COUNT(*) FROM threads WHERE account_id=? AND created_at>?",
                            (account_id, datetime.fromtimestamp(time.time() - 60, timezone.utc).isoformat())).fetchone()[0]
         if count >= 5:
             fail("RATE_LIMIT", "发帖较频繁，请稍后再试。", 429)
         cursor = db.execute("INSERT INTO threads(account_id,symbol,body,created_at) VALUES (?,?,?,?)",
-                            (account_id, item["id"], text_body(body.body), now()))
+                            (account_id, item["id"], content, now()))
+        if citation:
+            db.execute("INSERT INTO thread_sources VALUES (?,?,?,?,?)",
+                       (cursor.lastrowid, citation["title"], citation["source_url"], citation["source"], citation["published_at"]))
     return {"id": cursor.lastrowid}
 
 

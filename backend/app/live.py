@@ -226,19 +226,22 @@ def parse_quote(item, fields):
     volume = numeric(fields[6], 0)
     turnover = numeric(fields[35].split("/")[-1] if region == "CN" and "/" in fields[35] else fields[37], 0)
     cap = numeric(fields[45], 0)
-    return {**item, "name": fields[1].strip(), "price": price, "prev_close": previous,
+    is_index = item["index"] or "ZS" in fields or (
+        item["exchange"] == "SSE" and item["ticker"].startswith("000")
+        or item["exchange"] == "SZSE" and item["ticker"].startswith("399"))
+    return {**item, "name": fields[1].strip(), "price": price, "prev_close": previous, "index": is_index,
             "change": numeric(fields[31]), "change_pct": numeric(fields[32]),
             "open": numeric(fields[5], 0.000001), "high": numeric(fields[33], 0.000001),
             "low": numeric(fields[34], 0.000001), "volume": volume, "turnover": turnover,
             "volume_unit": "手" if region == "CN" else "股",
-            "pe": numeric(fields[39]) if not item["index"] else None,
-            "market_cap": cap * 100_000_000 if cap and not item["index"] else None,
+            "pe": numeric(fields[39]) if not is_index else None,
+            "market_cap": cap * 100_000_000 if cap and not is_index else None,
             "as_of": stamp.isoformat(), "timezone": zone, "is_mock": False, "data_mode": "market",
             "source": "腾讯行情", "source_url": QUOTE_URL + tencent_key(item),
             "notice": "公开报价 · 可能延迟", "stale": False}
 
 
-def prices(items):
+def prices(items, strict=False):
     by_key = {tencent_key(item): item for item in items}
     if not by_key:
         return {}
@@ -255,12 +258,15 @@ def prices(items):
             result[item["id"]] = parse_quote(item, fields.split("~"))
         except UnknownSymbol:
             continue
+        except Unavailable:
+            if strict:
+                raise
     return result
 
 
 def quote(item):
     def load():
-        found = prices([item])
+        found = prices([item], strict=True)
         if not found:
             raise UnknownSymbol()
         return found[item["id"]]
@@ -371,11 +377,17 @@ def yahoo_news(item):
     return results
 
 
-def filings(item):
-    def directory():
+def cninfo_directory():
+    def load():
         payload = read_json(CNINFO + "new/data/szse_stock.json")
-        return {row["code"]: row["orgId"] for row in payload.get("stockList", []) if row.get("orgId")}
-    org = cached(("cninfo-directory",), 3600, directory).get(item["ticker"])
+        if not isinstance(payload, dict) or not payload.get("stockList"):
+            raise Unavailable("巨潮资讯证券目录暂不可用。")
+        return payload["stockList"]
+    return cached(("cninfo-directory",), 3600, load)
+
+
+def filings(item):
+    org = next((row.get("orgId") for row in cninfo_directory() if row["code"] == item["ticker"]), None)
     if not org:
         return []
     payload = read_json(CNINFO + "new/hisAnnouncement/query", data={
@@ -396,17 +408,21 @@ def filings(item):
     return results
 
 
-def research(item):
+def research(item, disclosure=None):
     def load():
         feeds = [("Yahoo Finance RSS", yahoo_news)]
         if item["market"] == "CN" and not item["index"]:
             feeds.append(("巨潮资讯", filings))
+        if disclosure and not item["index"]:
+            feeds.append(disclosure)
         results, failed = [], []
-        for name, fetch in feeds:
-            try:
-                results.extend(fetch(item))
-            except Unavailable:
-                failed.append(name)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(feeds)) as pool:
+            for (name, _), future in zip(feeds, [pool.submit(fetch, item) for _, fetch in feeds]):
+                try:
+                    results.extend(future.result())
+                except Unavailable:
+                    failed.append(name)
         if len(failed) == len(feeds):
             raise Unavailable("资讯来源暂时不可用，请稍后重试。")
         unique = {row["id"]: row for row in results}
