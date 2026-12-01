@@ -1,23 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Article, Coverage, CoverageChecks, History, Insight, Instrument, MarketRow, Order, Portfolio, Preview, Quote, ResearchMetrics } from './api';
+import type { Coverage, CoverageChecks, History, Instrument, MarketRow, Order, Portfolio, Preview, Quote } from './api';
 import { api, compact, marketName, message, money, percent, priceText, signed } from './api';
 import PriceChart from './PriceChart';
 import LightField from './LightField';
 
-const labels: Record<string, string> = { market: '市场概览', watchlist: '自选行情', portfolio: '模拟组合', research: '资讯研究', coverage: '覆盖与来源' };
-const demoKeys = new Set(['NASDAQ:AAPL', 'NASDAQ:NVDA', 'NASDAQ:MSFT', 'NASDAQ:TSLA', 'NASDAQ:AMZN',
-  'NASDAQ:GOOGL', 'SSE:000001', 'SSE:600519', 'SZSE:399001', 'SZSE:300750', 'HKEX:00700', 'HKEX:09988']);
+const labels: Record<string, string> = {
+  market: 'A 股看板', watchlist: '自选股', external: '场外信息', features: '特征分析',
+  insights: '综合研判', portfolio: '模拟账户', coverage: '数据来源',
+};
+const primaryNavigation = ['market', 'watchlist', 'external', 'features', 'insights'];
+const utilityNavigation = ['portfolio', 'coverage'];
 const featured: MarketRow[] = [
-  { id: 'NASDAQ:AAPL', symbol: 'AAPL', name: '苹果', exchange: 'NASDAQ', market: 'US', currency: 'USD', english: '' },
-  { id: 'NYSE:TSM', symbol: 'TSM', name: '台积电', exchange: 'NYSE', market: 'US', currency: 'USD', english: '' },
   { id: 'SSE:600519', symbol: 'SH600519', name: '贵州茅台', exchange: 'SSE', market: 'CN', currency: 'CNY', english: '' },
-  { id: 'HKEX:00700', symbol: '00700.HK', name: '腾讯控股', exchange: 'HKEX', market: 'HK', currency: 'HKD', english: '' },
+  { id: 'SSE:600036', symbol: 'SH600036', name: '招商银行', exchange: 'SSE', market: 'CN', currency: 'CNY', english: '' },
+  { id: 'SZSE:300750', symbol: 'SZ300750', name: '宁德时代', exchange: 'SZSE', market: 'CN', currency: 'CNY', english: '' },
+  { id: 'SZSE:000001', symbol: 'SZ000001', name: '平安银行', exchange: 'SZSE', market: 'CN', currency: 'CNY', english: '' },
 ];
+
+function ModulePlaceholder({
+  title, phase, description, fields,
+}: {
+  title: string;
+  phase: string;
+  description: string;
+  fields: string[];
+}) {
+  return <section className="panel module-placeholder" aria-labelledby="module-title">
+    <div className="section-head">
+      <div><h2 id="module-title">{title}</h2><p className="small muted">{phase}</p></div>
+      <span className="module-status">待接入</span>
+    </div>
+    <p className="module-description">{description}</p>
+    <div className="module-fields">{fields.map(field => <div className="module-field" key={field}>
+      <span>{field}</span><span className="small muted">待接入</span>
+    </div>)}</div>
+  </section>;
+}
 
 export default function App() {
   const [view, setView] = useState('market');
-  const [market, setMarket] = useState('ALL');
-  const [symbol, setSymbol] = useState('NASDAQ:AAPL');
+  const market = 'CN';
+  const [symbol, setSymbol] = useState('SSE:600519');
   const currentSymbol = useRef(symbol);
   currentSymbol.current = symbol;
   const [input, setInput] = useState('');
@@ -49,20 +72,16 @@ export default function App() {
   const [watchlist, setWatchlist] = useState<MarketRow[]>([]);
   const [watchUpdate, setWatchUpdate] = useState(0);
   const [watchError, setWatchError] = useState('');
-  const [watchMarket, setWatchMarket] = useState('ALL');
+  const [watchMarket, setWatchMarket] = useState('CN');
   const [watchSort, setWatchSort] = useState('saved');
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [accountError, setAccountError] = useState('');
   const [accountUpdate, setAccountUpdate] = useState(0);
-  const [walletCurrency, setWalletCurrency] = useState('USD');
+  const [walletCurrency, setWalletCurrency] = useState('CNY');
   const [orders, setOrders] = useState<Order[]>([]);
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [insights, setInsights] = useState<Insight | null>(null);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [coverageChecks, setCoverageChecks] = useState<CoverageChecks | null>(null);
   const [coverageError, setCoverageError] = useState('');
-  const [metrics, setMetrics] = useState<ResearchMetrics | null>(null);
-  const [metricsError, setMetricsError] = useState('');
   const [side, setSide] = useState('buy');
   const [quantity, setQuantity] = useState('1');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -70,10 +89,6 @@ export default function App() {
   const tradeLock = useRef(false);
   const idempotencyKey = useRef('');
   const [notice, setNotice] = useState('');
-  const [researchError, setResearchError] = useState('');
-  const [researchLoading, setResearchLoading] = useState(true);
-  const [researchFilter, setResearchFilter] = useState('all');
-  const [researchWarning, setResearchWarning] = useState('');
   const [watchBusy, setWatchBusy] = useState(false);
 
   const loadSession = useCallback(async () => {
@@ -115,15 +130,6 @@ export default function App() {
       .then(setCoverageChecks).catch(error => { if (!controller.signal.aborted) setCoverageError(message(error)); });
     return () => controller.abort();
   }, [view, source, retry]);
-
-  useEffect(() => {
-    if (view !== 'research' || source !== 'market') return;
-    const controller = new AbortController();
-    setMetricsError(''); setMetrics(null);
-    void api<ResearchMetrics>('/research/metrics?symbol=' + encodeURIComponent(symbol), { signal: controller.signal })
-      .then(setMetrics).catch(error => { if (!controller.signal.aborted) setMetricsError(message(error)); });
-    return () => controller.abort();
-  }, [view, source, symbol, retry]);
 
   useEffect(() => {
     if (source !== 'market') return;
@@ -184,24 +190,6 @@ export default function App() {
   }, [symbol, range, shape, source, offset, retry]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setArticles([]); setInsights(null); setResearchError(''); setResearchWarning(''); setResearchLoading(true);
-    const load = source === 'market'
-      ? api<{ items: Article[]; stale?: boolean; unavailable_sources: string[] }>('/research?symbol=' + encodeURIComponent(symbol), { signal: controller.signal })
-        .then(result => {
-          setArticles(result.items);
-          setResearchWarning(result.stale ? '显示缓存资讯，请核对发布时间。' : result.unavailable_sources.length ? result.unavailable_sources.join('、') + ' 暂不可用。' : '');
-        })
-      : Promise.all([
-      api<{ items: Article[] }>('/news?symbol=' + encodeURIComponent(symbol), { signal: controller.signal }),
-      api<Insight>('/insights?symbol=' + encodeURIComponent(symbol), { signal: controller.signal }),
-      ]).then(([news, research]) => { setArticles(news.items); setInsights(research); });
-    void load.catch(e => { if (!controller.signal.aborted) setResearchError(message(e)); })
-      .finally(() => { if (!controller.signal.aborted) setResearchLoading(false); });
-    return () => controller.abort();
-  }, [symbol, retry, source]);
-
-  useEffect(() => {
     setPreview(null);
   }, [symbol]);
 
@@ -237,7 +225,7 @@ export default function App() {
   function choose(item: Instrument | string) {
     submittedSearch.current?.abort();
     setSymbol(typeof item === 'string' ? item : item.id);
-    setInput(''); setSearchOpen(false); setOffset(0); setReplaying(false); setResearchFilter('all'); setNotice('');
+    setInput(''); setSearchOpen(false); setOffset(0); setReplaying(false); setNotice('');
     setView('market');
     window.scrollTo({ top: 0 });
   }
@@ -245,14 +233,14 @@ export default function App() {
   function changeSource(next: 'market' | 'mock') {
     submittedSearch.current?.abort();
     setSource(next); setReplaying(false); setOffset(0); setSearchOpen(false);
-    setInput(''); setMarket('ALL'); setWatchlist([]); setPreview(null); setNotice(''); setResearchFilter('all');
-    setPortfolio(null); setOrders([]); setWalletCurrency('USD');
-    if (next === 'mock' && !demoKeys.has(symbol)) setSymbol('NASDAQ:AAPL');
+    setInput(''); setWatchlist([]); setPreview(null); setNotice('');
+    setPortfolio(null); setOrders([]); setWalletCurrency(next === 'mock' ? 'USD' : 'CNY');
+    if (next === 'mock' && !symbol.startsWith('NASDAQ:')) setSymbol('NASDAQ:AAPL');
   }
 
   async function search(event: React.FormEvent) {
     event.preventDefault();
-    if (!input.trim()) { setNotice('请输入股票代码或名称，例如 AAPL、英伟达。'); return; }
+    if (!input.trim()) { setNotice('请输入 A 股代码或名称，例如 600519、贵州茅台。'); return; }
     if (activeSuggestion >= 0 && suggestions[activeSuggestion]) { choose(suggestions[activeSuggestion]); return; }
     submittedSearch.current?.abort();
     const controller = new AbortController();
@@ -307,7 +295,7 @@ export default function App() {
 
   const watched = watchlist.some(item => item.id === symbol);
   const selectedPosition = portfolio?.positions.find(p => p.symbol === symbol);
-  const tradeCurrency = source === 'market' ? quote?.currency ?? 'USD' : 'USD';
+  const tradeCurrency = source === 'market' ? quote?.currency ?? 'CNY' : 'USD';
   const shownCurrency = view === 'portfolio' && source === 'market' ? walletCurrency : tradeCurrency;
   const balance = source === 'market' ? portfolio?.balances?.find(item => item.currency === shownCurrency) : portfolio;
   const visiblePositions = portfolio?.positions.filter(item => source === 'mock' || item.currency === walletCurrency) ?? [];
@@ -322,7 +310,8 @@ export default function App() {
       return direction * (a.change_pct - b.change_pct);
     });
   }
-  const visibleArticles = articles.filter(article => researchFilter === 'all' || article.kind === researchFilter);
+  const aShareOverview = overview?.items.filter(item => item.market === 'CN');
+  const aShareOverviewItems = aShareOverview?.length ? aShareOverview : featured;
   const quoteTime = quote?.timezone ? new Intl.DateTimeFormat('zh-CN', {
     dateStyle: 'medium', timeStyle: 'medium', timeZone: quote.timezone,
   }).format(new Date(quote.as_of)) : '';
@@ -332,42 +321,24 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const researchPanel = <section className="panel research-panel" aria-labelledby="research-title">
-    <div className="section-head"><h2 id="research-title">{source === 'market' ? '新闻与公告' : '资讯与研究'}</h2>{source === 'mock' && <span className="small-label">教学情境</span>}</div>
-    {source === 'market' ? <div className="market-pills research-filters" role="group" aria-label="资讯分类">
-      {[['all', '全部'], ['news', '新闻'], ['filing', '公告']].map(([id, label]) =>
-        <button key={id} className={researchFilter === id ? 'selected' : ''} aria-pressed={researchFilter === id} onClick={() => setResearchFilter(id)}>{label}</button>)}
-      {quote?.market === 'HK' && <a className="small" href="https://www.hkexnews.hk/index_c.htm" target="_blank" rel="noreferrer">披露易公告查询 ↗</a>}
-    </div> : <p className="muted small">自编情境用于演示关键词研究流程。</p>}
-    {researchError && <p className="error" role="alert">{researchError} <button className="text-button" onClick={() => setRetry(v => v + 1)}>重试</button></p>}
-    {researchWarning && <p className="small muted" role="status">{researchWarning}</p>}
-    {researchLoading && <p className="small muted">正在加载资讯…</p>}
-    {!researchLoading && !researchError && !visibleArticles.length && <p className="small muted">暂无此分类的记录。</p>}
-    <div className="article-list">{visibleArticles.map(article => {
-      const insight = insights?.items.find(item => item.news_id === article.id);
-      return <article className="article" key={article.id}>
-        <div className="article-meta"><span>{article.source} · {new Date(article.published_at).toLocaleDateString('zh-CN')}</span>{(article.topic || insight) && <span className="research-label">{article.topic || insight?.label}</span>}</div>
-        <h3>{article.title}</h3>{article.body && <p>{article.body}</p>}
-        {insight && <p className="small muted">匹配词 · {insight.matched_terms.join('、') || '无'}　研究动作 · {insight.action}</p>}
-        <a href={article.source_url} target="_blank" rel="noreferrer">{article.source_label} ↗</a>
-      </article>;
-    })}</div>
-    {insights && <p className="method-note small">{insights.method} · {insights.risk}</p>}
-  </section>;
-
   return <div className="app-shell">
     <LightField />
     <a className="skip-link" href="#main">跳到主内容</a>
     <aside className="sidebar">
-      <a className="brand" href="#market" onClick={() => setView('market')}><span className="brand-mark" aria-hidden="true">c.</span><span>澄明<span className="brand-sub">MARKET WORKBENCH</span></span></a>
-      <div className="sidebar-section">工作空间</div>
-      <nav aria-label="主导航">{Object.entries(labels).map(([id, label]) =>
+      <a className="brand" href="#market" onClick={() => setView('market')}><span className="brand-mark" aria-hidden="true">c.</span><span>澄明<span className="brand-sub">A-SHARE ANALYSIS</span></span></a>
+      <div className="sidebar-section">A 股分析</div>
+      <nav aria-label="主导航">{primaryNavigation.map(id =>
         <button key={id} className={'nav-item ' + (view === id ? 'active' : '')} onClick={() => { setView(id); window.scrollTo({ top: 0 }); }}>
-          <span className="nav-glyph" aria-hidden="true">{{ market: '◷', watchlist: '☆', portfolio: '▱', research: '≋', coverage: '◎' }[id]}</span>{label}
+          <span className="nav-glyph" aria-hidden="true">{{ market: '◷', watchlist: '☆', external: '≋', features: '▤', insights: '◎' }[id]}</span>{labels[id]}
         </button>)}</nav>
       <div className="sidebar-section watch-heading"><span>我的自选</span><span>{watchlist.length.toString().padStart(2, '0')}</span></div>
       <div className="sidebar-watchlist">{watchlist.length ? watchlist.slice(0, 6).map(item => <button className="watch-item" key={item.id} onClick={() => choose(item)}><span>{item.symbol}<small>{item.name}</small></span><span>{percent(item.change_pct)}</span></button>) : <p className="small muted">在标的详情中添加自选。</p>}</div>
-      <div className="sidebar-bottom"><span className="status-dot" />个人模拟账户<p className="small muted">模拟资金 · USD 10,000 起始</p><a href="/docs" target="_blank" rel="noreferrer" className="small">API 文档 ↗</a></div>
+      <div className="sidebar-section">辅助功能</div>
+      <nav aria-label="辅助功能">{utilityNavigation.map(id =>
+        <button key={id} className={'nav-item ' + (view === id ? 'active' : '')} onClick={() => { setView(id); window.scrollTo({ top: 0 }); }}>
+          <span className="nav-glyph" aria-hidden="true">{{ portfolio: '▱', coverage: '⌕' }[id]}</span>{labels[id]}
+        </button>)}</nav>
+      <div className="sidebar-bottom"><span className="status-dot" />课程框架<p className="small muted">后续模块按阶段接入</p><a href="/docs" target="_blank" rel="noreferrer" className="small">API 文档 ↗</a></div>
     </aside>
 
     <div className="workspace">
@@ -375,8 +346,8 @@ export default function App() {
         <div className="breadcrumb">工作空间 <span>/</span> <strong>{labels[view]}</strong></div>
         <form className="search-form" onSubmit={search} role="search">
           <span aria-hidden="true" className="search-icon">⌕</span>
-          <input aria-label="搜索股票代码或名称" aria-autocomplete="list" aria-controls="search-results" aria-expanded={searchOpen} aria-activedescendant={activeSuggestion >= 0 ? 'suggestion-' + activeSuggestion : undefined}
-            value={input} placeholder="搜索代码、名称或交易所" onChange={e => { setInput(e.target.value); setSearchOpen(true); }}
+          <input aria-label="搜索 A 股代码或名称" aria-autocomplete="list" aria-controls="search-results" aria-expanded={searchOpen} aria-activedescendant={activeSuggestion >= 0 ? 'suggestion-' + activeSuggestion : undefined}
+            value={input} placeholder="搜索 A 股代码或名称" onChange={e => { setInput(e.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)} onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
             onKeyDown={e => {
               if (e.key === 'Escape') setSearchOpen(false);
@@ -393,18 +364,18 @@ export default function App() {
       </header>
 
       <main id="main">
-        <div className="page-heading"><div><h1>{labels[view]}</h1>{view === 'market' && <p className="muted">美股、A 股与港股的行情、走势和资讯</p>}</div>
+        <div className="page-heading"><div><h1>{labels[view]}</h1>{view === 'market' && <p className="muted">A 股行情与自选标的概览，后续分析模块按课程阶段接入</p>}</div>
           <label className="data-status"><span className="status-dot" /><span className="sr-only">数据模式</span><select aria-label="数据模式" value={source} onChange={event => changeSource(event.target.value === 'mock' ? 'mock' : 'market')}><option value="market">公开行情</option><option value="mock">模拟演练</option></select><small>{source === 'market' ? '每 30 秒更新报价 · 可能延迟' : '合成样例 · 含模拟委托'}</small></label>
         </div>
         {notice && <div className="notice" role="status"><span>{notice}</span><button aria-label="关闭提示" className="text-button" onClick={() => setNotice('')}>×</button>{!ready && <button className="text-button" onClick={() => void loadSession()}>重新连接</button>}</div>}
         {accountError && (view === 'market' || view === 'portfolio') && <div className="notice" role="alert">{accountError}<button className="text-button" onClick={() => setAccountUpdate(n => n + 1)}>重试账户</button></div>}
 
         {view === 'market' && <>
-          {source === 'market' && <div className="market-strip">{(overview?.items ?? featured).map(item => <button className={'ticker ' + (symbol === item.id ? 'current' : '')} key={item.id} onClick={() => choose(item)}><span className="small muted">{item.name} · {item.exchange}</span><strong>{item.symbol}</strong><span className="ticker-change">{money(item.price)} <span>{overview?.stale ? '缓存 · ' : ''}{percent(item.change_pct)}</span></span></button>)}</div>}
+          {source === 'market' && <div className="market-strip">{aShareOverviewItems.map(item => <button className={'ticker ' + (symbol === item.id ? 'current' : '')} key={item.id} onClick={() => choose(item)}><span className="small muted">{item.name} · {item.exchange}</span><strong>{item.symbol}</strong><span className="ticker-change">{money(item.price)} <span>{overview?.stale ? '缓存 · ' : ''}{percent(item.change_pct)}</span></span></button>)}</div>}
           <div className="market-layout">
             <div className="market-primary">
               <section className="panel quote-panel" aria-labelledby="quote-title" aria-busy={loading}>
-                <div className="quote-top"><div className="market-pills" role="group" aria-label="搜索市场筛选">{Object.entries(marketName).map(([key, label]) => <button key={key} className={market === key ? 'selected' : ''} onClick={() => { setMarket(key); setSearchOpen(true); }}>{label}</button>)}</div><button className={'watch-toggle ' + (watched ? 'selected' : '')} disabled={!ready || watchBusy || !quote || loading} onClick={() => void toggleWatch()} aria-pressed={watched}>{watched ? '★ 已加入自选' : '☆ 添加自选'}</button></div>
+                <div className="quote-top"><span className="small-label">A 股行情</span><button className={'watch-toggle ' + (watched ? 'selected' : '')} disabled={!ready || watchBusy || !quote || loading} onClick={() => void toggleWatch()} aria-pressed={watched}>{watched ? '★ 已加入自选' : '☆ 添加自选'}</button></div>
                 {error ? <div className="empty-state"><h2>暂时无法加载行情</h2><p>{error}</p><button className="button" onClick={() => setRetry(v => v + 1)}>重新查询</button></div> : quote ? <>
                   <div className="quote-identity"><div className="symbol-avatar">{quote.symbol.slice(0, 1)}</div><div><h2 id="quote-title">{quote.name} <span>{quote.symbol}</span></h2><p className="small muted">{[quote.english, quote.exchange, quote.currency].filter(Boolean).join(' · ')}</p></div><span className="small-label">{loading ? '正在更新' : quote.stale ? '缓存报价' : quote.data_mode === 'mock' ? '模拟报价' : '公开报价'}</span></div>
                   <div className="quote-numbers"><strong data-testid="quote-price">{priceText(quote.price)}</strong><span className="quote-currency">{quote.currency}</span>{quote.change != null && <span className="quote-change">{quote.change > 0 ? '↗ 上涨 +' : quote.change < 0 ? '↘ 下跌 ' : '持平 '}{priceText(quote.change)} <span>({percent(quote.change_pct)})</span></span>}</div>
@@ -418,7 +389,6 @@ export default function App() {
                   <dl className="quote-metrics">{[['今开', money(quote.open)], ['昨收', money(quote.prev_close)], ['最高', money(quote.high)], ['最低', money(quote.low)], ['成交量', compact(quote.volume, quote.volume_unit)], ['成交额', compact(quote.turnover, quote.currency)], ['市盈率', money(quote.pe)], ['总市值', compact(quote.market_cap, quote.currency)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
                 </> : <div className="empty-state">正在连接行情服务…</div>}
               </section>
-              {researchPanel}
             </div>
             <aside className="market-secondary">
               <section className="panel trade-panel" aria-labelledby="trade-title"><div className="section-head"><h2 id="trade-title">模拟委托</h2></div><p className="small muted">{source === 'market' ? '参考公开报价' : '参考合成样例'} · {tradeCurrency} 模拟资金</p>
@@ -473,22 +443,9 @@ export default function App() {
                 <td>{priceText(order.price)}{order.quote_as_of && <small>{order.quote_source} · {new Date(order.quote_as_of).toLocaleString('zh-CN')}</small>}</td><td>{money(order.total)}</td></tr>)}</tbody></table></div> : <p className="empty-state">尚无该币种的成交记录。</p>}
           </section>
         </>}
-        {view === 'research' && <>
-          <p className="context-line">当前标的 · {quote?.name || symbol}　<span className="muted">通过顶部搜索切换研究对象</span></p>
-          {source === 'market' && <section className="panel" aria-labelledby="observations-title">
-            <div className="section-head"><h2 id="observations-title">行情观察</h2></div>
-            {metricsError ? <p role="alert">{metricsError} <button className="text-button" onClick={() => setRetry(n => n + 1)}>重试</button></p>
-              : metrics?.symbol === symbol ? <>
-                <dl className="quote-metrics">{[
-                  ['最新日线收盘', priceText(metrics.latest_close)], ['近 5 个交易日涨跌幅', percent(metrics.return_5d)],
-                  ['MA5', priceText(metrics.ma5)], ['MA20', priceText(metrics.ma20)],
-                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-                <p className="small muted">基于 {metrics.daily_observations} 个不复权日线观测值 · 截至 {metrics.as_of.slice(0, 10)}{metrics.stale && ' · 缓存'} · <a href={metrics.source_url} target="_blank" rel="noreferrer">{metrics.source} ↗</a></p>
-                <p className="small muted">查阅最新业绩、股息与风险披露时，可结合下方的来源和日期核对事件与价格变化。</p>
-              </> : <p className="small muted">正在计算日线指标…</p>}
-          </section>}
-          {researchPanel}
-        </>}
+        {view === 'external' && <ModulePlaceholder title="场外信息" phase="第二阶段" description="预留新闻与公司公告展示区域，后续按股票和发布时间组织信息。" fields={['新闻标题与来源', '公司公告与原文链接', '发布时间', '关联证券']} />}
+        {view === 'features' && <ModulePlaceholder title="特征分析" phase="第三阶段" description="预留量化特征与时序计算展示区域，相关指标和计算口径按课程阶段接入。" fields={['历史收益与波动', '均线与趋势指标', '成交量与成交额特征', '计算区间与数据时间']} />}
+        {view === 'insights' && <ModulePlaceholder title="综合研判" phase="第四阶段" description="预留场内外信息对齐和模型研判展示区域。当前不生成预测方向、评分或结论。" fields={['场内行情摘要', '场外信息摘要', '时间对齐状态', '模型研判结果']} />}
         {view === 'coverage' && <section className="panel">
           <div className="section-head"><h2>市场覆盖与数据来源</h2><button className="text-button" onClick={() => setRetry(n => n + 1)}>重新检查</button></div>
           <div className="table-scroll"><table><thead><tr>{['市场', '可检索', '报价 / 历史', '交易', '资讯来源'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -509,7 +466,7 @@ export default function App() {
           </div>}
         </section>}
 
-        <footer><span>澄明 · 个人金融工作台</span><a href="/report.pdf" target="_blank" rel="noreferrer">一页课程报告 ↗</a><a href="https://github.com/1111ywy/market-workbench-course-20261128" target="_blank" rel="noreferrer">代码仓库 ↗</a><a href="/api/v1/health" target="_blank" rel="noreferrer">服务状态 ↗</a></footer>
+        <footer><span>澄明 · A 股分析工作台</span><a href="/report.pdf" target="_blank" rel="noreferrer">一页课程报告 ↗</a><a href="https://github.com/1111ywy/market-workbench-course-20261128" target="_blank" rel="noreferrer">代码仓库 ↗</a><a href="/api/v1/health" target="_blank" rel="noreferrer">服务状态 ↗</a></footer>
       </main>
     </div>
     {preview && <div className="modal-backdrop"><section className="order-modal panel" role="dialog" aria-modal="true" aria-labelledby="preview-title"><h2 id="preview-title">确认模拟{preview.side === 'buy' ? '买入' : '卖出'}</h2><dl className="trade-summary"><div><dt>标的</dt><dd>{preview.symbol}</dd></div><div><dt>数量</dt><dd>{preview.quantity} 股</dd></div><div><dt>锁定价格</dt><dd>{preview.currency} {priceText(preview.price)}</dd></div><div><dt>总金额</dt><dd>{preview.currency} {money(preview.total)}</dd></div></dl>

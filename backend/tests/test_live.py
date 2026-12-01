@@ -7,6 +7,16 @@ from app import live, main
 
 
 class PublicMarketTests(unittest.TestCase):
+    def test_market_overview_uses_a_share_samples(self):
+        expected_ids = list(live.A_SHARE_IDS)
+        quotes = {key: {"id": key, "market": "CN"} for key in expected_ids}
+        with patch.object(main, "public_data", return_value={"items": quotes}) as fetch:
+            result = main.market_overview()
+        self.assertEqual([item["id"] for item in result["items"]], expected_ids)
+        self.assertTrue(all(item["market"] == "CN" for item in result["items"]))
+        requested = fetch.call_args.args[1]
+        self.assertEqual([item["id"] for item in requested], expected_ids)
+
     def test_public_quote_and_explicit_mock_have_different_provenance(self):
         fields = [""] * 46
         values = {

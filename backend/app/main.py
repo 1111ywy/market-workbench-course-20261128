@@ -122,7 +122,7 @@ def symbols(q: str = Query(default="", max_length=80), market_filter: Literal["A
 
 @app.get("/api/v1/market-overview")
 def market_overview():
-    instruments = [live.from_key(key) for key in live.QUICK_IDS]
+    instruments = [live.from_key(key) for key in live.A_SHARE_IDS]
     result = public_data(live.quotes, instruments)
     return {"items": [result["items"].get(item["id"], item) for item in instruments], "stale": result.get("stale", False)}
 

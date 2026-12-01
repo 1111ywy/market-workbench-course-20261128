@@ -2,53 +2,47 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>金融行情与模拟交易工作台课程报告</title>
+  <title>面向 A 股预测分析决策系统的前后端框架与交互设计实现</title>
   <style>
-    @page { size: A4; margin: 17mm 17mm 16mm; }
+    @page { size: A4; margin: 15mm 16mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #1A1615; font-size: 10pt; line-height: 1.65; }
-    h1 { font-size: 18pt; text-align: center; line-height: 1.4; margin: 0 0 8pt; }
-    .byline { text-align: center; font-size: 9pt; margin-bottom: 12pt; }
-    .abstract { font-size: 9.5pt; margin-bottom: 12pt; }
-    h2 { font-size: 11pt; margin: 10pt 0 4pt; }
-    p { margin: 0 0 6pt; text-align: justify; }
-    .columns { columns: 2; column-gap: 7mm; }
-    .section { break-inside: avoid; }
-    .references { margin-top: 10pt; font-size: 8pt; line-height: 1.6; border-top: 1px solid #CEC8BB; padding-top: 6pt; overflow-wrap: anywhere; }
+    body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #1A1615; font-size: 9pt; line-height: 1.48; }
+    h1 { font-size: 16pt; text-align: center; line-height: 1.3; margin: 0 0 5pt; }
+    .byline { text-align: center; font-size: 8pt; margin-bottom: 8pt; }
+    .abstract { font-size: 8.5pt; margin-bottom: 7pt; }
+    h2 { font-size: 10pt; margin: 7pt 0 3pt; }
+    p { margin: 0 0 4pt; text-align: justify; }
+    table { width: 100%; border-collapse: collapse; font-size: 8pt; margin: 4pt 0; }
+    th, td { text-align: left; vertical-align: top; padding: 3pt 4pt; border-bottom: 0.5pt solid #aaa; }
+    th { border-top: 0.8pt solid #555; }
+    .flow { text-align: center; font-size: 8pt; margin: 5pt 0; }
+    .references { margin-top: 5pt; font-size: 8pt; border-top: 0.5pt solid #aaa; padding-top: 4pt; overflow-wrap: anywhere; }
     a { color: #1A1615; text-decoration: none; }
-    strong { font-weight: 700; }
   </style>
 </head>
 <body>
-  <h1>基于前后端分离的金融行情与模拟交易工作台</h1>
-  <div class="byline">课程大作业 · 阶段 1　　学号 s2024212262　　2026 年 11 月 29 日</div>
-  <p class="abstract"><strong>摘要</strong>　面向跨市场查价和披露核验任务，使用 Vibe Coding 构建 React 与 FastAPI 工作台。公开行情接入报价、历史图表和资讯接口，独立模拟演练支持复现交易账本。研究以金融产品公开页面为依据，通过接口检查与浏览器操作验证功能。</p>
-  <div class="columns">
-    <div class="section">
-      <h2>1　引言</h2>
-      <p>作业要求跑通证券查询的前后端链路。以东方财富贵州茅台页与 AASTOCKS 腾讯控股页为样本，观察到图表、均线、自选入口与新闻公告分栏。课堂工作台采用这些交互组织查价、走势和来源核对任务。</p>
-    </div>
-    <div class="section">
-      <h2>2　方法</h2>
-      <p>React 与 FastAPI 通过 HTTP 通信，部署在 22262。东方财富提供检索与图表，腾讯行情提供公开报价，Yahoo Finance RSS 提供新闻。巨潮资讯、披露易及 SEC EDGAR 分别提供三地公司披露。个人研究页使用不复权日线计算指标，并提供资讯原文链接。</p>
-      <p>模拟账户以公开报价锁价，USD、CNY、HKD 账本独立核算，持仓按原币种估值。SQLite 保存自选、模拟订单及报价来源与时间。签名预览、幂等键与写事务控制账本更新。</p>
-    </div>
-    <div class="section">
-      <h2>3　实验</h2>
-      <p>公开样本覆盖 AAPL、贵州茅台与腾讯控股，核对了报价、历史图表及三地公告。按三种币种执行公开价模拟委托，检查订单报价来源、持仓与独立余额。覆盖页以六个报价样本对照各市场目录。</p>
-      <p>固定账本用例以 186.24 USD 买入 2 股 AAPL，现金为 9,627.52。以模拟快照 190.00 卖出，现金为 10,007.52，已实现盈亏为 7.52。重复请求保持同一成交，超额委托返回 409。测试与操作证据见仓库 docs。</p>
-    </div>
-    <div class="section">
-      <h2>4　结论</h2>
-      <p>个人金融工作台将公开行情、自选、资讯研究与模拟组合接入日常查价流程。公开行情时效与覆盖受源站限制。授权逐笔行情、全市场覆盖率、券商委托和模型情绪识别需对应账户、数据授权及独立验证。</p>
-    </div>
-  </div>
-  <div class="references">
-    <strong>交付与参考</strong>　仓库（私有，需读取权限）<br>
-    <a href="https://github.com/1111ywy/market-workbench-course-20261128">https://github.com/1111ywy/market-workbench-course-20261128</a><br>
-    在线入口（需可访问课程内网） <a href="http://10.122.198.143:22262/">http://10.122.198.143:22262/</a>　接口文档 <a href="http://10.122.198.143:22262/docs">/docs</a><br>
-    [1] FastAPI 官方文档，https://fastapi.tiangolo.com/　[2] Lightweight Charts 官方文档，https://tradingview.github.io/lightweight-charts/docs<br>
-    [3] SQLite 事务文档，https://www.sqlite.org/lang_transaction.html
-  </div>
+  <h1>面向 A 股预测分析决策系统的前后端框架与交互设计实现</h1>
+  <div class="byline">《自然语言处理》实践报告　　颜闻翼　　2024212262　　指导教师 李润楠　　2026 年 11 月 30 日</div>
+  <p class="abstract"><strong>摘要</strong>　面向课程规划中的 A 股预测分析决策系统，本项目建设以网页为交互看板的分析工作台。当前阶段完成前后端分离框架、基础行情查询链路、交互界面和课程服务器部署，并为后续数据与算法能力预留页面和接口边界。</p>
+  <h2>1　目标与系统方法</h2>
+  <p>课程第一阶段要求验证“输入证券代码—后端返回数据—前端展示”的基础闭环。前端采用 React、TypeScript 与 Vite，后端使用 FastAPI 提供统一 HTTP API，SQLite 保存体验账户、自选标的和模拟账本，Lightweight Charts 展示分时、日 K 与周 K。用户搜索或选择 A 股标的后，前端请求证券、报价和历史数据，后端完成数据适配、字段统一及状态返回，并保留证券代码、交易所、币种、来源、时间和数据模式。</p>
+  <table>
+    <thead><tr><th>模块</th><th>当前阶段</th><th>后续阶段</th></tr></thead>
+    <tbody>
+      <tr><td>A 股看板</td><td>完成搜索、报价、走势图和来源状态展示</td><td>接入课程指定行情数据</td></tr>
+      <tr><td>自选与模拟账户</td><td>完成自选持久化和模拟账本</td><td>作为系统整合辅助功能</td></tr>
+      <tr><td>场外信息</td><td>完成导航和页面占位</td><td>第二阶段接入信息源</td></tr>
+      <tr><td>特征分析</td><td>完成字段结构和待接入状态</td><td>第三阶段实现特征与时序计算</td></tr>
+      <tr><td>综合研判</td><td>完成结果页框架和风险提示</td><td>第四阶段接入对齐与研判服务</td></tr>
+    </tbody>
+  </table>
+  <p>当前综合研判页面不生成预测方向、模型评分或虚构结论。时间对齐、多智能体和预测模型将在相应阶段完成验证后接入。</p>
+  <h2>2　交互、竞品与视觉设计</h2>
+  <p>用户流程为：进入 A 股看板 → 搜索或选择标的 → 请求报价与历史数据 → 展示走势、来源与时间 → 后续接入场外信息、特征与研判。前四步属于当前可验证能力，最后一步对应后续课程阶段。竞品参考东方财富、雪球和 TradingView，分别借鉴行情与公告组织、市场分类与代码定位、区间切换与图表交互方式。视觉采用 DeepSeek Harness 液态玻璃风格，以半透明玻璃质感面板、柔和光效和清晰层级呈现信息，并通过状态标签区分公开行情、模拟演练、待接入和数据源异常。</p>
+  <h2>3　实验与部署</h2>
+  <p>本地执行 <code>npm run build</code>，TypeScript 检查和 Vite 生产构建通过。后端 14 项单元测试通过，覆盖证券检索、行情与历史数据、来源标识、账户隔离、模拟记账、并发请求、幂等校验和异常处理。系统部署于课程服务器，浏览器核验确认 A 股看板、搜索、公开报价、历史走势、自选、模拟账户和占位页面可访问。公开行情可能受第三方数据源延迟、限流或暂时不可用影响，系统提供缓存、错误提示和重新加载机制。</p>
+  <h2>4　结论</h2>
+  <p>本阶段完成 A 股分析决策系统的前后端基础框架、核心查询展示链路、交互设计和线上部署，验证了从证券搜索、后端接口调用到前端渲染的流程。当前系统已具备扩展场外信息、量化特征和综合研判功能的页面基础。后续将按课程安排接入数据源、算法服务和模型能力，并对时间对齐、研判证据及系统整合结果进行测试。</p>
+  <div class="references"><strong>在线验证</strong>　工作台 <a href="http://10.122.244.107:22262/">http://10.122.244.107:22262/</a>　代码仓库 <a href="https://github.com/1111ywy/market-workbench-course-20261128">https://github.com/1111ywy/market-workbench-course-20261128</a></div>
 </body>
 </html>

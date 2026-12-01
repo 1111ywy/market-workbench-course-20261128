@@ -37,6 +37,7 @@ SEARCH_URL = "https://searchapi.eastmoney.com/api/suggest/get"
 QUOTE_URL = "https://qt.gtimg.cn/q="
 CNINFO = "https://www.cninfo.com.cn/"
 QUICK_IDS = ("NASDAQ:AAPL", "NYSE:TSM", "SSE:600519", "HKEX:00700")
+A_SHARE_IDS = ("SSE:600519", "SSE:600036", "SZSE:300750", "SZSE:000001")
 CN_INDEXES = {("1", "000001"), ("0", "399001")}
 
 client = httpx.Client(timeout=4.0, limits=httpx.Limits(max_connections=24, keepalive_expiry=2),

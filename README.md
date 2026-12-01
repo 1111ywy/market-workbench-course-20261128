@@ -1,13 +1,16 @@
-# 澄明 · 个人金融工作台
+# 澄明 · A 股分析工作台
 
-React + TypeScript + Vite 前端与 FastAPI 后端，为个人看盘、资讯研究和模拟组合管理提供证券检索、报价与历史走势。SQLite 持久保存自选、模拟账户、成交和持仓。
+React + TypeScript + Vite 前端与 FastAPI 后端，面向 A 股预测分析决策系统提供行情看板、自选股和模拟账户。场外信息、特征分析和综合研判页面已预留为明确的“待接入”模块，后续按课程阶段接入数据和算法服务。
 
 ## 交付入口
 
+- 当前一页课程报告（已填写学生与指导教师信息）：[report.pdf](docs/report.pdf)
+- 当前版本验收清单：[verification.md](docs/verification.md)
+
 - 代码仓库为 https://github.com/1111ywy/market-workbench-course-20261128 。仓库初始为私有，评审需要仓库读取权限。
-- 课程服务器入口为 http://10.122.198.143:22262/ 。访问需要可路由到该内网的网络环境。
-- 接口文档为 http://10.122.198.143:22262/docs 。
-- 实测清单见 [docs/verification.md](docs/verification.md)，一页课程报告见 [docs/report.pdf](docs/report.pdf)。
+- 课程服务器入口为 http://10.122.244.107:22262/ 。访问需要可路由到该内网的网络环境。
+- 接口文档为 http://10.122.244.107:22262/docs 。
+- 实测清单见 [docs/verification.md](docs/verification.md)，一页课程报告见 [docs/report.pdf](docs/report.pdf)。线上部署的报告入口为 [report.pdf](http://10.122.244.107:22262/report.pdf)。
 
 课程服务器已实际部署，应用监听 `0.0.0.0:22262`，SSH 登录使用 `20002`。本轮测试与旧版本记录见 [作业验收](docs/verification.md)。
 
@@ -90,8 +93,8 @@ SSH 与网页端口各自配置。
 ```powershell
 # 在本项目根目录执行，先完成上面的前端构建
 tar -czf release.tar.gz --exclude=__pycache__ --exclude=*.pyc backend frontend/dist docs README.md
-scp -P 20002 .\release.tar.gz s2024212262@10.122.198.143:market-workbench-app/release.tar.gz
-ssh -p 20002 s2024212262@10.122.198.143
+scp -P 20002 .\release.tar.gz s2024212262@10.122.244.107:market-workbench-app/release.tar.gz
+ssh -p 20002 s2024212262@10.122.244.107
 ```
 
 服务器采用发布目录与共享数据目录。当前版本位于 `~/market-workbench-app/current`，这是指向已验证发布目录的符号链接。更新时将包解压到新发布目录，在空闲端口完成预检后再切换入口。当前服务由后台进程运行，重启服务器后可执行本节的生产启动命令恢复。
